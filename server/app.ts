@@ -276,7 +276,7 @@ app.post('/resources', authMiddleware, async (c) => {
 
 // ---------- bookings ----------
 app.get('/bookings', authMiddleware, async (c) => {
-  const { userId, role } = c.get('user');
+  const { userId } = c.get('user');
   const tenantId = c.req.query('tenant_id');
   const status = c.req.query('status');
 
@@ -285,16 +285,23 @@ app.get('/bookings', authMiddleware, async (c) => {
     throw new HTTPException(400, { message: 'Invalid status' });
   }
 
-  // Every user is scoped to the tenants they belong to. Members only see
-  // their own bookings; leads/admins see all bookings in their tenants.
+  // Visibility is decided per tenant, not by the global JWT role: a user sees
+  // their own bookings everywhere, plus every booking in tenants where they
+  // are an admin or lead. This prevents a global "lead"/"admin" role from
+  // exposing other members' bookings in tenants where they are only a member.
   const params: unknown[] = [userId];
   const conds: string[] = [
     `b.tenant_id IN (SELECT tenant_id FROM memberships WHERE user_id = $1)`,
+    `(
+       b.user_id = $1
+       OR EXISTS (
+         SELECT 1 FROM memberships m
+         WHERE m.user_id = $1
+           AND m.tenant_id = b.tenant_id
+           AND m.role IN ('admin', 'lead')
+       )
+     )`,
   ];
-  if (role === 'member') {
-    params.push(userId);
-    conds.push(`b.user_id = $${params.length}`);
-  }
   if (tenantId) {
     params.push(tenantId);
     conds.push(`b.tenant_id = $${params.length}::uuid`);
