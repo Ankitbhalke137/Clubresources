@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { secureHeaders } from 'hono/secure-headers';
+import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { sql } from './db.js';
@@ -16,41 +18,106 @@ type AuthVariables = {
   user: {
     userId: string;
     email: string;
-    role: string;
+    role: 'admin' | 'lead' | 'member';
   };
 };
 
 const app = new Hono<{ Variables: AuthVariables }>();
 
-// CORS — tighten origin in production
-app.use('*', cors({ origin: '*', credentials: true }));
+// ---------- global middleware ----------
+app.use('*', secureHeaders());
+app.use('*', cors({ origin: '*', allowHeaders: ['Content-Type', 'Authorization'], maxAge: 86400 }));
+app.use(
+  '*',
+  bodyLimit({
+    maxSize: 100 * 1024,
+    onError: (c) => c.json({ error: 'Payload too large' }, 413),
+  })
+);
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) {
+    return c.json({ error: err.message }, err.status);
+  }
+  if (err instanceof z.ZodError) {
+    return c.json({ error: err.issues[0]?.message ?? 'Invalid request' }, 400);
+  }
+  console.error('Unhandled error:', err);
+  return c.json({ error: 'Internal server error' }, 500);
+});
 
 // ---------- helpers ----------
-const requireEnv = () => {
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL missing');
-};
+const uuidSchema = z.string().uuid();
+const emailSchema = z.string().email().max(254).transform((v) => v.trim().toLowerCase());
+const passwordSchema = z.string().min(8).max(128);
+const bookingStatuses = ['pending', 'approved', 'rejected', 'cancelled'] as const;
+
+const isUuid = (value: string) => uuidSchema.safeParse(value).success;
 
 const registerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
-  name: z.string().min(1),
+  email: emailSchema,
+  password: passwordSchema,
+  name: z.string().trim().min(1).max(100),
 });
 
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
+  email: emailSchema,
+  password: z.string().min(1).max(128),
 });
 
-const bookingSchema = z.object({
-  resource_id: z.string().uuid(),
-  start_time: z.string().datetime(),
-  end_time: z.string().datetime(),
+const bookingSchema = z
+  .object({
+    resource_id: uuidSchema,
+    start_time: z.string().datetime(),
+    end_time: z.string().datetime(),
+  })
+  .refine((v) => new Date(v.start_time) < new Date(v.end_time), {
+    message: 'end_time must be after start_time',
+    path: ['end_time'],
+  });
+
+const createResourceSchema = z.object({
+  tenant_id: uuidSchema,
+  name: z.string().trim().min(1).max(120),
+  type: z.enum(['kit', 'room', 'event_space']),
+  description: z.string().max(1000).optional(),
+  capacity: z.coerce.number().int().positive().max(100000).optional(),
 });
+
+// Simple in-memory brute-force protection for auth endpoints. This is
+// per-instance (serverless), but still blocks rapid credential stuffing.
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function allowRequest(key: string, limit: number, windowMs: number): boolean {
+  const now = Date.now();
+  if (rateBuckets.size > 10_000) {
+    for (const [k, v] of rateBuckets) if (v.resetAt <= now) rateBuckets.delete(k);
+  }
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (bucket.count >= limit) return false;
+  bucket.count += 1;
+  return true;
+}
+
+function clientIp(c: { req: { header: (name: string) => string | undefined } }): string {
+  const forwarded = c.req.header('x-forwarded-for') ?? c.req.header('x-real-ip') ?? 'unknown';
+  return forwarded.split(',')[0].trim();
+}
+
+function assertAuthRateLimit(c: Parameters<typeof clientIp>[0]) {
+  if (!allowRequest(`auth:${clientIp(c)}`, 10, 15 * 60 * 1000)) {
+    throw new HTTPException(429, { message: 'Too many attempts. Please try again later.' });
+  }
+}
 
 // ---------- auth ----------
 app.post('/auth/register', async (c) => {
-  const body = await c.req.json();
-  const { email, password, name } = registerSchema.parse(body);
+  assertAuthRateLimit(c);
+  const { email, password, name } = registerSchema.parse(await c.req.json());
 
   const existing = await sql`SELECT id FROM users WHERE email=${email}`;
   if (existing.length > 0) {
@@ -69,8 +136,8 @@ app.post('/auth/register', async (c) => {
 });
 
 app.post('/auth/login', async (c) => {
-  const body = await c.req.json();
-  const { email, password } = loginSchema.parse(body);
+  assertAuthRateLimit(c);
+  const { email, password } = loginSchema.parse(await c.req.json());
 
   const [user] = await sql`SELECT * FROM users WHERE email=${email}`;
   if (!user) throw new HTTPException(401, { message: 'Invalid credentials' });
@@ -86,18 +153,27 @@ app.post('/auth/login', async (c) => {
 });
 
 // ---------- middleware: auth ----------
+const tokenPayloadSchema = z.object({
+  userId: uuidSchema,
+  email: z.string(),
+  role: z.enum(['admin', 'lead', 'member']),
+});
+
 const authMiddleware = async (c: any, next: any) => {
   const token = getTokenFromHeader(c.req.header('Authorization'));
   if (!token) throw new HTTPException(401, { message: 'Missing token' });
 
-  let payload: any;
+  let payload: unknown;
   try {
     payload = verifyToken(token);
   } catch {
     throw new HTTPException(401, { message: 'Invalid or expired token' });
   }
 
-  c.set('user', payload);
+  const parsed = tokenPayloadSchema.safeParse(payload);
+  if (!parsed.success) throw new HTTPException(401, { message: 'Invalid token payload' });
+
+  c.set('user', parsed.data);
   await next();
 };
 
@@ -141,40 +217,58 @@ app.get('/memberships', authMiddleware, async (c) => {
 
 // ---------- resources ----------
 app.get('/resources', authMiddleware, async (c) => {
+  const { userId } = c.get('user');
   const tenantId = c.req.query('tenant_id');
-  const rows = await sql`
-    SELECT * FROM resources
-    ${tenantId ? sql`WHERE tenant_id = ${tenantId}` : sql``}
-    AND is_active = TRUE
-    ORDER BY name
-  `;
+  if (tenantId && !isUuid(tenantId)) throw new HTTPException(400, { message: 'Invalid tenant_id' });
+
+  const params: unknown[] = [userId];
+  let where = `r.tenant_id IN (SELECT tenant_id FROM memberships WHERE user_id = $1) AND r.is_active = TRUE`;
+  if (tenantId) {
+    params.push(tenantId);
+    where += ` AND r.tenant_id = $2::uuid`;
+  }
+
+  const rows = await sql.query(
+    `SELECT r.* FROM resources r WHERE ${where} ORDER BY r.name`,
+    params
+  );
   return c.json({ resources: rows });
 });
 
 app.get('/resources/:id', authMiddleware, async (c) => {
+  const { userId } = c.get('user');
   const { id } = c.req.param();
-  const [resource] = await sql`SELECT * FROM resources WHERE id=${id}`;
+  if (!isUuid(id)) throw new HTTPException(400, { message: 'Invalid resource id' });
+
+  const [resource] = await sql`SELECT * FROM resources WHERE id=${id}::uuid`;
   if (!resource) throw new HTTPException(404, { message: 'Resource not found' });
+
+  const [membership] = await sql`
+    SELECT 1 AS ok FROM memberships
+    WHERE user_id=${userId} AND tenant_id=${resource.tenant_id}
+    LIMIT 1
+  `;
+  if (!membership) throw new HTTPException(403, { message: 'Not a member of this tenant' });
+
   return c.json({ resource });
 });
 
 app.post('/resources', authMiddleware, async (c) => {
-  const { role } = c.get('user');
-  if (role !== 'admin' && role !== 'lead') {
-    throw new HTTPException(403, { message: 'Admins and leads only' });
+  const { userId } = c.get('user');
+  const { tenant_id, name, type, description, capacity } = createResourceSchema.parse(
+    await c.req.json()
+  );
+
+  const [membership] = await sql`
+    SELECT role FROM memberships WHERE user_id=${userId} AND tenant_id=${tenant_id}
+  `;
+  if (!membership || (membership.role !== 'admin' && membership.role !== 'lead')) {
+    throw new HTTPException(403, { message: 'Admins and leads of this tenant only' });
   }
-  const body = await c.req.json();
-  const schema = z.object({
-    tenant_id: z.string().uuid(),
-    name: z.string().min(1),
-    type: z.enum(['kit', 'room', 'event_space']),
-    description: z.string().optional(),
-    capacity: z.coerce.number().optional(),
-  });
-  const { tenant_id, name, type, description, capacity } = schema.parse(body);
+
   const [resource] = await sql`
     INSERT INTO resources (tenant_id, name, type, description, capacity)
-    VALUES (${tenant_id}, ${name}, ${type}, ${description}, ${capacity ?? null})
+    VALUES (${tenant_id}, ${name}, ${type}, ${description ?? null}, ${capacity ?? null})
     RETURNING *
   `;
   return c.json({ resource }, 201);
@@ -186,18 +280,29 @@ app.get('/bookings', authMiddleware, async (c) => {
   const tenantId = c.req.query('tenant_id');
   const status = c.req.query('status');
 
-  // members see only their own bookings; admins & leads see all for their tenant
-  const conds: string[] = [];
+  if (tenantId && !isUuid(tenantId)) throw new HTTPException(400, { message: 'Invalid tenant_id' });
+  if (status && !bookingStatuses.includes(status as (typeof bookingStatuses)[number])) {
+    throw new HTTPException(400, { message: 'Invalid status' });
+  }
+
+  // Every user is scoped to the tenants they belong to. Members only see
+  // their own bookings; leads/admins see all bookings in their tenants.
+  const params: unknown[] = [userId];
+  const conds: string[] = [
+    `b.tenant_id IN (SELECT tenant_id FROM memberships WHERE user_id = $1)`,
+  ];
   if (role === 'member') {
-    conds.push(`b.user_id = '${userId}'`);
+    params.push(userId);
+    conds.push(`b.user_id = $${params.length}`);
   }
   if (tenantId) {
-    conds.push(`b.tenant_id = '${tenantId}'`);
+    params.push(tenantId);
+    conds.push(`b.tenant_id = $${params.length}::uuid`);
   }
   if (status) {
-    conds.push(`b.status = '${status}'`);
+    params.push(status);
+    conds.push(`b.status = $${params.length}`);
   }
-  const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
 
   const rows = await sql.query(
     `SELECT b.*, r.name as resource_name, r.type as resource_type,
@@ -205,27 +310,33 @@ app.get('/bookings', authMiddleware, async (c) => {
      FROM bookings b
      JOIN resources r ON r.id = b.resource_id
      JOIN users u ON u.id = b.user_id
-     ${where}
-     ORDER BY b.start_time DESC`
+     WHERE ${conds.join(' AND ')}
+     ORDER BY b.start_time DESC`,
+    params
   );
   return c.json({ bookings: rows });
 });
 
 app.post('/bookings', authMiddleware, async (c) => {
-  const { userId, role } = c.get('user');
-  const body = await c.req.json();
-  const { resource_id, start_time, end_time } = bookingSchema.parse(body);
+  const { userId } = c.get('user');
+  const { resource_id, start_time, end_time } = bookingSchema.parse(await c.req.json());
 
-  // Fetch resource + tenant
-  const [resource] = await sql`SELECT * FROM resources WHERE id=${resource_id}`;
-  if (!resource) throw new HTTPException(404, { message: 'Resource not found' });
+  const [resource] = await sql`SELECT * FROM resources WHERE id=${resource_id}::uuid`;
+  if (!resource || !resource.is_active) {
+    throw new HTTPException(404, { message: 'Resource not found' });
+  }
 
   const tenantId = resource.tenant_id;
+
+  const [membership] = await sql`
+    SELECT role FROM memberships WHERE user_id=${userId} AND tenant_id=${tenantId}
+  `;
+  if (!membership) throw new HTTPException(403, { message: 'Not a member of this tenant' });
 
   // Conflict check: any overlapping booking (pending or approved)
   const conflicts = await sql`
     SELECT id FROM bookings
-    WHERE resource_id = ${resource_id}
+    WHERE resource_id = ${resource_id}::uuid
       AND status IN ('pending', 'approved')
       AND start_time < ${end_time}
       AND end_time > ${start_time}
@@ -234,23 +345,18 @@ app.post('/bookings', authMiddleware, async (c) => {
     throw new HTTPException(409, { message: 'Time slot conflicts with an existing booking' });
   }
 
-  // Auto-approve for admins/leads on their own tenant? Keep pending for members.
-  const [membership] = await sql`
-    SELECT role FROM memberships WHERE user_id=${userId} AND tenant_id=${tenantId}
-  `;
-  const isLeadOrAdmin = membership && (membership.role === 'admin' || membership.role === 'lead');
+  const isLeadOrAdmin = membership.role === 'admin' || membership.role === 'lead';
   const status = isLeadOrAdmin ? 'approved' : 'pending';
 
   const [booking] = await sql`
     INSERT INTO bookings (resource_id, user_id, tenant_id, start_time, end_time, status)
-    VALUES (${resource_id}, ${userId}, ${tenantId}, ${start_time}, ${end_time}, ${status})
+    VALUES (${resource_id}::uuid, ${userId}::uuid, ${tenantId}::uuid, ${start_time}, ${end_time}, ${status})
     RETURNING *
   `;
 
-  // Activity log
   await sql`
     INSERT INTO activity_logs (tenant_id, user_id, action, target_type, target_id, metadata)
-    VALUES (${tenantId}, ${userId}, 'booking_created', 'booking', ${booking.id}, ${JSON.stringify({ status, resource_id })})
+    VALUES (${tenantId}::uuid, ${userId}::uuid, 'booking_created', 'booking', ${booking.id}::uuid, ${JSON.stringify({ status, resource_id })})
   `;
 
   // Notify tenant admins/leads about the new request.
@@ -259,9 +365,9 @@ app.post('/bookings', authMiddleware, async (c) => {
       SELECT DISTINCT pt.token
       FROM push_tokens pt
       JOIN memberships m ON m.user_id = pt.user_id
-      WHERE m.tenant_id = ${tenantId}
+      WHERE m.tenant_id = ${tenantId}::uuid
         AND m.role IN ('admin', 'lead')
-        AND pt.user_id <> ${userId}
+        AND pt.user_id <> ${userId}::uuid
     `;
     await sendPush(
       admins.map((r: any) => ({
@@ -279,18 +385,20 @@ app.post('/bookings', authMiddleware, async (c) => {
 });
 
 app.patch('/bookings/:id', authMiddleware, async (c) => {
-  const { userId, role } = c.get('user');
+  const { userId } = c.get('user');
   const { id } = c.req.param();
-  const body = await c.req.json();
-  const schema = z.object({
-    status: z.enum(['approved', 'rejected']),
-  });
-  const { status } = schema.parse(body);
+  if (!isUuid(id)) throw new HTTPException(400, { message: 'Invalid booking id' });
 
-  const [booking] = await sql`SELECT * FROM bookings WHERE id=${id}`;
+  const { status } = z.object({ status: z.enum(['approved', 'rejected']) }).parse(
+    await c.req.json()
+  );
+
+  const [booking] = await sql`SELECT * FROM bookings WHERE id=${id}::uuid`;
   if (!booking) throw new HTTPException(404, { message: 'Booking not found' });
+  if (booking.status === 'cancelled') {
+    throw new HTTPException(409, { message: 'Booking was already cancelled' });
+  }
 
-  // Authorization: admin/lead of the tenant, or owner cancelling
   const [membership] = await sql`
     SELECT role FROM memberships WHERE user_id=${userId} AND tenant_id=${booking.tenant_id}
   `;
@@ -299,7 +407,7 @@ app.patch('/bookings/:id', authMiddleware, async (c) => {
 
   const [updated] = await sql.query(
     `UPDATE bookings
-     SET status = $1, approved_by = $2, approved_at = NOW()
+     SET status = $1, approved_by = $2::uuid, approved_at = NOW()
      WHERE id = $3::uuid
      RETURNING *`,
     [status, userId, id]
@@ -307,13 +415,13 @@ app.patch('/bookings/:id', authMiddleware, async (c) => {
 
   await sql.query(
     `INSERT INTO activity_logs (tenant_id, user_id, action, target_type, target_id, metadata)
-     VALUES ($1, $2, $3, $4, $5::uuid, $6::jsonb)`,
-    [booking.tenant_id, userId, `booking_${status}`, 'booking', id, JSON.stringify({ status })]
+     VALUES ($1::uuid, $2::uuid, $3, 'booking', $4::uuid, $5::jsonb)`,
+    [booking.tenant_id, userId, `booking_${status}`, id, JSON.stringify({ status })]
   );
 
   // Notify the booking owner about the decision.
   try {
-    const ownerTokens = await sql`SELECT token FROM push_tokens WHERE user_id = ${booking.user_id}`;
+    const ownerTokens = await sql`SELECT token FROM push_tokens WHERE user_id=${booking.user_id}::uuid`;
     await sendPush(
       ownerTokens.map((r: any) => ({
         to: r.token,
@@ -332,10 +440,18 @@ app.patch('/bookings/:id', authMiddleware, async (c) => {
 app.delete('/bookings/:id', authMiddleware, async (c) => {
   const { userId } = c.get('user');
   const { id } = c.req.param();
+  if (!isUuid(id)) throw new HTTPException(400, { message: 'Invalid booking id' });
 
   const [booking] = await sql`SELECT * FROM bookings WHERE id=${id}::uuid`;
   if (!booking) throw new HTTPException(404, { message: 'Booking not found' });
-  if (booking.user_id !== userId) throw new HTTPException(403, { message: 'Not your booking' });
+
+  if (booking.user_id !== userId) {
+    const [membership] = await sql`
+      SELECT role FROM memberships WHERE user_id=${userId} AND tenant_id=${booking.tenant_id}
+    `;
+    const isLeadOrAdmin = membership && (membership.role === 'admin' || membership.role === 'lead');
+    if (!isLeadOrAdmin) throw new HTTPException(403, { message: 'Not your booking' });
+  }
 
   await sql`UPDATE bookings SET status='cancelled' WHERE id=${id}::uuid`;
   return c.json({ ok: true });
@@ -343,23 +459,26 @@ app.delete('/bookings/:id', authMiddleware, async (c) => {
 
 // ---------- activity ----------
 app.get('/activity', authMiddleware, async (c) => {
-  const { userId, role } = c.get('user');
+  const { userId } = c.get('user');
   const tenantId = c.req.query('tenant_id');
+  if (tenantId && !isUuid(tenantId)) throw new HTTPException(400, { message: 'Invalid tenant_id' });
 
-  const conds: string[] = [];
-  if (role !== 'admin') {
-    conds.push(`al.tenant_id IN (SELECT tenant_id FROM memberships WHERE user_id='${userId}')`);
-  }
+  const params: unknown[] = [userId];
+  const conds: string[] = [
+    `al.tenant_id IN (SELECT tenant_id FROM memberships WHERE user_id = $1)`,
+  ];
   if (tenantId) {
-    conds.push(`al.tenant_id = '${tenantId}'`);
+    params.push(tenantId);
+    conds.push(`al.tenant_id = $${params.length}::uuid`);
   }
-  const where = conds.length ? ` WHERE ${conds.join(' AND ')}` : '';
 
   const rows = await sql.query(
     `SELECT al.*, u.name as user_name, u.email as user_email
      FROM activity_logs al
-     JOIN users u ON u.id = al.user_id${where}
-     ORDER BY al.created_at DESC LIMIT 50`
+     JOIN users u ON u.id = al.user_id
+     WHERE ${conds.join(' AND ')}
+     ORDER BY al.created_at DESC LIMIT 50`,
+    params
   );
   return c.json({ activity: rows });
 });
@@ -367,16 +486,18 @@ app.get('/activity', authMiddleware, async (c) => {
 // ---------- push notifications ----------
 app.post('/push/register', authMiddleware, async (c) => {
   const { userId } = c.get('user');
-  const body = await c.req.json();
   const { token, platform } = z
-    .object({ token: z.string().min(1), platform: z.string().optional() })
-    .parse(body);
+    .object({
+      token: z.string().min(1).max(200).regex(/^Expo(nent)?PushToken\[.+\]$/),
+      platform: z.enum(['android', 'ios', 'web']).optional(),
+    })
+    .parse(await c.req.json());
 
   await sql`
     INSERT INTO push_tokens (user_id, token, platform)
-    VALUES (${userId}, ${token}, ${platform ?? null})
+    VALUES (${userId}::uuid, ${token}, ${platform ?? null})
     ON CONFLICT (token) DO UPDATE
-      SET user_id = ${userId}, platform = ${platform ?? null}
+      SET user_id = ${userId}::uuid, platform = ${platform ?? null}
   `;
 
   return c.json({ ok: true });
@@ -386,10 +507,12 @@ app.post('/push/broadcast', authMiddleware, async (c) => {
   const { role } = c.get('user');
   if (role !== 'admin') throw new HTTPException(403, { message: 'Admins only' });
 
-  const body = await c.req.json();
   const { title, body: message } = z
-    .object({ title: z.string().min(1), body: z.string().min(1) })
-    .parse(body);
+    .object({
+      title: z.string().trim().min(1).max(100),
+      body: z.string().trim().min(1).max(500),
+    })
+    .parse(await c.req.json());
 
   const rows = await sql`SELECT token FROM push_tokens`;
   const sent = await sendPush(
@@ -402,7 +525,7 @@ app.post('/push/broadcast', authMiddleware, async (c) => {
 // ---------- me ----------
 app.get('/me', authMiddleware, async (c) => {
   const { userId } = c.get('user');
-  const [user] = await sql`SELECT id, email, name, role FROM users WHERE id=${userId}`;
+  const [user] = await sql`SELECT id, email, name, role FROM users WHERE id=${userId}::uuid`;
   if (!user) throw new HTTPException(404, { message: 'User not found' });
   return c.json({ user });
 });
