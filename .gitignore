@@ -26,12 +26,18 @@ npm-debug.*
 yarn-debug.*
 yarn-error.*
 
+# Vercel
+.vercel/
+.vercel
+
 # macOS
 .DS_Store
 *.pem
 
 # local env files
 .env*.local
+.env
+server/.env
 
 # typescript
 *.tsbuildinfo
