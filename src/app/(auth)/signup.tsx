@@ -20,9 +20,29 @@ export default function SignupScreen() {
   const handleSignup = async (e: any) => {
     e?.preventDefault();
     setError('');
+
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedName) {
+      setError('Please enter your name');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Enter a valid email address');
+      return;
+    }
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters');
+      return;
+    }
+
     setLoading(true);
     try {
-      const { token, user } = await api.post('/auth/register', { name, email, password });
+      const { token, user } = await api.post('/auth/register', {
+        name: trimmedName,
+        email: trimmedEmail,
+        password,
+      });
       await login(token, user);
       router.replace('/');
     } catch (err: any) {
