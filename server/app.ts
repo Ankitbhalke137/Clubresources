@@ -473,6 +473,8 @@ app.get('/activity', authMiddleware, async (c) => {
   const params: unknown[] = [userId];
   const conds: string[] = [
     `al.tenant_id IN (SELECT tenant_id FROM memberships WHERE user_id = $1)`,
+    // Internal bookkeeping rows (e.g. seed sentinel) are never shown in the feed.
+    `al.target_type <> 'seed'`,
   ];
   if (tenantId) {
     params.push(tenantId);
