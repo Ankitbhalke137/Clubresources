@@ -49,6 +49,10 @@ export interface Booking {
   approved_at: string | null;
   resource?: Resource;
   user?: User;
+  /** Joined from resources table by the API list endpoints. */
+  resource_name?: string;
+  /** Joined from users table by the API list endpoints. */
+  user_name?: string;
 }
 
 export interface ActivityLog {
@@ -61,6 +65,8 @@ export interface ActivityLog {
   metadata: Record<string, unknown> | null;
   created_at: string;
   user?: User;
+  /** Joined from users table by the API list endpoints. */
+  user_name?: string;
 }
 
 export interface ApiError extends Error {

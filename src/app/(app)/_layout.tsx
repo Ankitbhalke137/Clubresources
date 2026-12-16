@@ -1,54 +1,55 @@
 import { Tabs } from 'expo-router';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import {
+  CalendarDays,
+  Clock,
+  LayoutDashboard,
+  Package,
+  UserRound,
+  type LucideIcon,
+} from 'lucide-react-native';
+import type { ColorValue } from 'react-native';
+import { useAppColors } from '@/hooks/use-app-colors';
+
+/**
+ * The tab bar passes a `ColorValue` (which may be null or a packed number);
+ * the icon only accepts a string / native color.
+ */
+const toIconColor = (color: ColorValue): string | undefined =>
+  typeof color === 'string' ? color : undefined;
+
+function tabIcon(Icon: LucideIcon) {
+  return function TabBarIcon({ focused, color }: { focused: boolean; color: ColorValue }) {
+    return <Icon size={22} color={toIconColor(color)} strokeWidth={focused ? 2.4 : 1.9} />;
+  };
+}
 
 export default function AppLayout() {
+  const c = useAppColors();
+
   return (
-    <Tabs>
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Dashboard',
-          tabBarIcon: ({ focused, color }: any) => (
-            <MaterialCommunityIcons name={(focused ? 'home' : 'home-outline') as any} size={24} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="resources"
-        options={{
-          title: 'Resources',
-          tabBarIcon: ({ focused, color }: any) => (
-            <MaterialCommunityIcons name="package" size={24} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="bookings"
-        options={{
-          title: 'Bookings',
-          tabBarIcon: ({ focused, color }: any) => (
-            <MaterialCommunityIcons name={(focused ? 'calendar' : 'calendar-outline') as any} size={24} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="activity"
-        options={{
-          title: 'Activity',
-          tabBarIcon: ({ focused, color }: any) => (
-            <MaterialCommunityIcons name={(focused ? 'clock' : 'clock-outline') as any} size={24} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: 'Profile',
-          tabBarIcon: ({ focused, color }: any) => (
-            <MaterialCommunityIcons name={(focused ? 'account' : 'account-outline') as any} size={24} color={color} />
-          ),
-        }}
-      />
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        tabBarActiveTintColor: c.brand,
+        tabBarInactiveTintColor: c.textMuted,
+        tabBarHideOnKeyboard: true,
+        tabBarStyle: {
+          backgroundColor: c.surface,
+          borderTopColor: c.border,
+          borderTopWidth: 1,
+        },
+        tabBarLabelStyle: {
+          fontSize: 11,
+          fontWeight: '700',
+          letterSpacing: 0.1,
+        },
+      }}
+    >
+      <Tabs.Screen name="index" options={{ title: 'Dashboard', tabBarIcon: tabIcon(LayoutDashboard) }} />
+      <Tabs.Screen name="resources" options={{ title: 'Resources', tabBarIcon: tabIcon(Package) }} />
+      <Tabs.Screen name="bookings" options={{ title: 'Bookings', tabBarIcon: tabIcon(CalendarDays) }} />
+      <Tabs.Screen name="activity" options={{ title: 'Activity', tabBarIcon: tabIcon(Clock) }} />
+      <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: tabIcon(UserRound) }} />
     </Tabs>
   );
 }

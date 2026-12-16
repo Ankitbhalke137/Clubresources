@@ -1,92 +1,104 @@
-import { Text, View, TextStyle, ViewStyle } from 'react-native';
-import { cn } from '@/lib/utils';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
+} from 'react-native';
+import { useStyles } from '@/hooks/use-app-colors';
+import { Radius, elevation, type AppColors } from '@/constants/theme';
 
 export interface CardProps {
   children: React.ReactNode;
-  className?: string;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   padded?: boolean;
+  elevated?: boolean;
+  /** Render the card as a pressable surface. */
+  onPress?: () => void;
+  accessibilityLabel?: string;
 }
 
-export function Card({ children, className, style, padded = true }: CardProps) {
+export function Card({
+  children,
+  style,
+  padded = true,
+  elevated = false,
+  onPress,
+  accessibilityLabel,
+}: CardProps) {
+  const styles = useStyles(makeStyles);
+  const content = <>{children}</>;
+
+  if (onPress) {
+    return (
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        style={({ pressed }) => [
+          styles.card,
+          padded && styles.padded,
+          elevated && styles.elevated,
+          pressed && styles.pressed,
+          style,
+        ]}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+
   return (
-    <View
-      className={cn(
-        'rounded-2xl border border-slate-200 bg-white shadow-sm',
-        className,
-      )}
-      style={[
-        {
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 1 },
-          shadowOpacity: 0.05,
-          shadowRadius: 4,
-          elevation: 1,
-          ...(padded ? { padding: 16 } : {}),
-        },
-        style,
-      ]}
-    >
-      {children}
+    <View style={[styles.card, padded && styles.padded, elevated && styles.elevated, style]}>
+      {content}
     </View>
   );
 }
 
-export interface CardHeaderProps {
+export interface CardTextProps {
   children: React.ReactNode;
-  className?: string;
-  style?: ViewStyle;
+  style?: StyleProp<TextStyle>;
 }
 
-export function CardHeader({ children, className, style }: CardHeaderProps) {
-  return (
-    <View
-      className={cn('flex-row items-center justify-between mb-3', className)}
-      style={style}
-    >
-      {children}
-    </View>
-  );
+export function CardTitle({ children, style }: CardTextProps) {
+  const styles = useStyles(makeStyles);
+  return <Text style={[styles.title, style]}>{children}</Text>;
 }
 
-export interface CardTitleProps {
-  children: React.ReactNode;
-  className?: string;
-  style?: TextStyle;
+export function CardContent({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const styles = useStyles(makeStyles);
+  return <View style={[styles.content, style]}>{children}</View>;
 }
 
-export function CardTitle({ children, className, style }: CardTitleProps) {
-  return (
-    <Text className={cn('text-lg font-bold text-slate-900', className)} style={style}>
-      {children}
-    </Text>
-  );
-}
-
-export interface CardContentProps {
-  children: React.ReactNode;
-  className?: string;
-  style?: ViewStyle;
-}
-
-export function CardContent({ children, className, style }: CardContentProps) {
-  return (
-    <View className={cn('mb-3', className)} style={style}>
-      {children}
-    </View>
-  );
-}
-
-export interface CardFooterProps {
-  children: React.ReactNode;
-  className?: string;
-  style?: ViewStyle;
-}
-
-export function CardFooter({ children, className, style }: CardContentProps) {
-  return (
-    <View className={cn('flex-row items-center justify-between mt-3', className)} style={style}>
-      {children}
-    </View>
-  );
-}
+const makeStyles = (c: AppColors) =>
+  StyleSheet.create({
+    card: {
+      borderRadius: Radius.lg,
+      borderWidth: 1,
+      borderColor: c.border,
+      backgroundColor: c.surface,
+      ...elevation(c, 'sm'),
+    },
+    elevated: {
+      ...elevation(c, 'md'),
+    },
+    padded: {
+      padding: 16,
+    },
+    pressed: {
+      opacity: 0.9,
+      transform: [{ scale: 0.995 }],
+    },
+    title: {
+      fontSize: 17,
+      fontWeight: '700',
+      color: c.text,
+      marginBottom: 12,
+      letterSpacing: -0.2,
+    },
+    content: {
+      marginBottom: 12,
+    },
+  });

@@ -1,81 +1,169 @@
-import { useState } from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import {
+  ArrowRight,
+  Building2,
+  Search,
+  SearchX,
+  Users,
+  X,
+} from 'lucide-react-native';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { Chip } from '@/components/ui/chip';
 import { Skeleton } from '@/components/ui/skeleton';
+import { QueryError } from '@/components/ui/query-error';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { resourceMeta } from '@/lib/meta';
+import { useAppColors, useStyles } from '@/hooks/use-app-colors';
+import { MaxContentWidth, Radius, elevation, type AppColors } from '@/constants/theme';
 import type { Resource } from '@/types';
+
+const TYPE_FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'room', label: 'Rooms' },
+  { value: 'kit', label: 'Kits' },
+  { value: 'event_space', label: 'Spaces' },
+] as const;
 
 export default function ResourcesScreen() {
   const { activeTenant } = useAuth();
   const [query, setQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<string>('all');
+  const c = useAppColors();
+  const styles = useStyles(makeStyles);
 
   const tenantId = activeTenant?.id;
 
-  const { data: resources = [], isLoading } = useQuery({
-    queryKey: ['resources', tenantId, query],
+  const {
+    data: resources = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isRefetching,
+  } = useQuery({
+    queryKey: ['resources', tenantId],
     queryFn: async () => {
-      if (!tenantId) return [];
+      if (!tenantId) return [] as Resource[];
       const { resources: res } = await api.get(`/resources?tenant_id=${tenantId}`);
       return res as Resource[];
     },
     enabled: !!tenantId,
   });
 
-  const filtered = resources.filter((r) =>
-    r.name.toLowerCase().includes(query.toLowerCase())
-  );
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return resources.filter((r) => {
+      const matchesType = typeFilter === 'all' || r.type === typeFilter;
+      const matchesQuery =
+        !needle ||
+        r.name.toLowerCase().includes(needle) ||
+        (r.description ?? '').toLowerCase().includes(needle);
+      return matchesType && matchesQuery;
+    });
+  }, [resources, query, typeFilter]);
 
   if (!tenantId) {
     return (
-      <View style={styles.empty}>
-        <Text style={styles.emptyTitle}>No campus selected</Text>
-        <Text style={styles.emptySub}>Pick a campus or club from the Dashboard.</Text>
+      <View style={styles.container}>
+        <ScreenHeader title="Resources" subtitle="Browse bookable campus resources" icon={Building2} />
+        <EmptyState
+          icon={Building2}
+          title="No campus selected"
+          description="Pick a campus or club from the Dashboard to start browsing resources."
+        />
       </View>
     );
   }
 
   return (
     <View style={styles.container}>
+      <ScreenHeader
+        title="Resources"
+        subtitle={activeTenant?.name}
+        icon={Building2}
+        right={<Badge variant="campus">{resources.length} total</Badge>}
+      />
+
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} tintColor={c.brand} colors={[c.brand]} />
+        }
       >
-        <View style={styles.header}>
-          <Text style={styles.title}>Resources</Text>
-          <Text style={styles.sub}>{activeTenant?.name}</Text>
+        <View style={styles.page}>
+          <Input
+            placeholder="Search rooms, kits, spaces…"
+            value={query}
+            onChangeText={setQuery}
+            icon={Search}
+            returnKeyType="search"
+            autoCorrect={false}
+            containerStyle={styles.search}
+            right={
+              query ? (
+                <Pressable onPress={() => setQuery('')} hitSlop={10} accessibilityLabel="Clear search">
+                  <X size={16} color={c.textMuted} strokeWidth={2.4} />
+                </Pressable>
+              ) : undefined
+            }
+          />
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}
+          >
+            {TYPE_FILTERS.map((filter) => (
+              <Chip
+                key={filter.value}
+                label={filter.label}
+                active={typeFilter === filter.value}
+                onPress={() => setTypeFilter(filter.value)}
+              />
+            ))}
+          </ScrollView>
+
+          {isLoading ? (
+            <View style={styles.skeletonList}>
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} width="100%" height={132} />
+              ))}
+            </View>
+          ) : isError ? (
+            <QueryError message={(error as Error)?.message} onRetry={() => void refetch()} />
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              icon={SearchX}
+              title={query ? 'No matching resources' : 'Nothing here yet'}
+              description={
+                query
+                  ? 'Try a different name or clear the filters to see everything.'
+                  : 'This campus has no resources of this type yet.'
+              }
+            />
+          ) : (
+            <View style={styles.listContent}>
+              {filtered.map((item) => (
+                <ResourceCard key={item.id} resource={item} />
+              ))}
+            </View>
+          )}
         </View>
-
-        <Input
-          label="Search resources"
-          placeholder="e.g. room, kit, hall"
-          value={query}
-          onChangeText={setQuery}
-          className="mb-5"
-          style={styles.input}
-        />
-
-        {isLoading ? (
-          <View style={styles.skeletonList}>
-            {[1, 2, 3, 4].map((i) => (
-              <Skeleton key={i} width="100%" height={100} />
-            ))}
-          </View>
-        ) : filtered.length === 0 ? (
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>No matching resources</Text>
-            <Text style={styles.emptySub}>Try a different search term.</Text>
-          </View>
-        ) : (
-          <View style={styles.listContent}>
-            {filtered.map((item) => (
-              <ResourceCard key={item.id} resource={item as Resource} />
-            ))}
-          </View>
-        )}
       </ScrollView>
     </View>
   );
@@ -83,150 +171,159 @@ export default function ResourcesScreen() {
 
 function ResourceCard({ resource }: { resource: Resource }) {
   const router = useRouter();
-  const typeColors: Record<string, string> = {
-    room: '#0284c7',
-    kit: '#059669',
-    event_space: '#7c3aed',
-  };
+  const c = useAppColors();
+  const styles = useStyles(makeStyles);
+  const meta = resourceMeta(resource.type, c);
+  const Icon = meta.icon;
 
   return (
-    <TouchableOpacity
-      onPress={() => router.push(`/book/${resource.id}` as any)}
-      style={styles.card}
+    <Pressable
+      onPress={() => router.push(`/book/${resource.id}`)}
+      accessibilityRole="button"
+      accessibilityLabel={`Book ${resource.name}`}
+      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
     >
-      <View style={styles.cardContent}>
-        <View style={styles.badgeWrap}>
-          <Badge variant="campus" style={[styles.typeBadge, { backgroundColor: typeColors[resource.type] || '#0284c7' }]}>
-            {resource.type.replace('_', ' ')}
-          </Badge>
+      <View style={styles.cardTop}>
+        <View style={[styles.typeIcon, { backgroundColor: meta.soft }]}>
+          <Icon size={22} color={meta.color} strokeWidth={2.1} />
         </View>
-        <Text style={styles.name}>{resource.name}</Text>
-        {resource.description && (
-          <Text style={styles.desc}>{resource.description}</Text>
-        )}
-        <View style={styles.metaRow}>
-          <Text style={styles.metaText}>Capacity: {resource.capacity ?? '—'}</Text>
-          <Text style={styles.metaText}>Status: {'Active'}</Text>
+        <View style={styles.cardTitleWrap}>
+          <Text style={styles.name} numberOfLines={1}>
+            {resource.name}
+          </Text>
+          <Text style={[styles.typeLabel, { color: meta.color }]}>{meta.label}</Text>
         </View>
-        <View style={styles.footerRow}>
-          <Text style={styles.bookText}>Tap to book</Text>
-          <Text style={styles.arrow}>&gt;</Text>
+        <Badge variant={resource.is_active ? 'success' : 'default'} dot>
+          {resource.is_active ? 'Available' : 'Inactive'}
+        </Badge>
+      </View>
+
+      {resource.description ? (
+        <Text style={styles.desc} numberOfLines={2}>
+          {resource.description}
+        </Text>
+      ) : null}
+
+      <View style={styles.cardFooter}>
+        <View style={styles.capacity}>
+          <Users size={14} color={c.textSecondary} strokeWidth={2.2} />
+          <Text style={styles.capacityText}>
+            {resource.capacity ? `Capacity ${resource.capacity}` : 'Capacity —'}
+          </Text>
+        </View>
+        <View style={styles.bookLink}>
+          <Text style={styles.bookText}>Book</Text>
+          <ArrowRight size={15} color={c.brand} strokeWidth={2.6} />
         </View>
       </View>
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 
-const styles: { [key: string]: any } = {
-  container: {
-    flex: 1,
-    backgroundColor: '#f8fafc',
-  },
-  scrollContent: {
-    paddingBottom: 24,
-  },
-  header: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    marginBottom: 16,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: '#0f172a',
-    letterSpacing: -0.5,
-  },
-  sub: {
-    fontSize: 15,
-    color: '#64748b',
-    marginTop: 4,
-  },
-  input: {
-    width: '100%',
-    marginHorizontal: 20,
-  },
-  skeletonList: {
-    gap: 12,
-    paddingHorizontal: 20,
-  },
-  listContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 8,
-  },
-  card: {
-    backgroundColor: '#ffffff',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    marginHorizontal: 20,
-    marginBottom: 12,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  cardContent: {
-    padding: 16,
-  },
-  badgeWrap: {
-    alignSelf: 'flex-start',
-  },
-  typeBadge: {
-    marginBottom: 10,
-  },
-  name: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0f172a',
-    marginBottom: 4,
-  },
-  desc: {
-    fontSize: 14,
-    color: '#64748b',
-    marginBottom: 12,
-    lineHeight: 20,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 14,
-  },
-  metaText: {
-    fontSize: 13,
-    color: '#94a3b8',
-    fontWeight: '600',
-  },
-  footerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  bookText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#0284c7',
-  },
-  arrow: {
-    fontSize: 18,
-    color: '#cbd5e1',
-    fontWeight: '700',
-  },
-  empty: {
-    marginTop: 60,
-    alignItems: 'center',
-    paddingHorizontal: 40,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0f172a',
-  },
-  emptySub: {
-    fontSize: 14,
-    color: '#64748b',
-    marginTop: 6,
-    textAlign: 'center',
-  },
-};
+const makeStyles = (c: AppColors) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: c.bg,
+    },
+    scrollContent: {
+      paddingBottom: 24,
+    },
+    page: {
+      width: '100%',
+      maxWidth: MaxContentWidth,
+      alignSelf: 'center',
+    },
+    search: {
+      paddingHorizontal: 20,
+      marginBottom: 12,
+    },
+    chipRow: {
+      flexDirection: 'row',
+      gap: 8,
+      paddingHorizontal: 20,
+      paddingBottom: 16,
+    },
+    skeletonList: {
+      gap: 12,
+      paddingHorizontal: 20,
+    },
+    listContent: {
+      paddingHorizontal: 20,
+      gap: 12,
+    },
+    card: {
+      backgroundColor: c.surface,
+      borderRadius: Radius.lg,
+      borderWidth: 1,
+      borderColor: c.border,
+      padding: 16,
+      ...elevation(c, 'sm'),
+    },
+    cardPressed: {
+      opacity: 0.9,
+      transform: [{ scale: 0.995 }],
+    },
+    cardTop: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+    },
+    typeIcon: {
+      width: 44,
+      height: 44,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cardTitleWrap: {
+      flex: 1,
+    },
+    name: {
+      fontSize: 16,
+      fontWeight: '700',
+      color: c.text,
+      letterSpacing: -0.2,
+    },
+    typeLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      marginTop: 2,
+      textTransform: 'capitalize',
+    },
+    desc: {
+      fontSize: 13,
+      color: c.textSecondary,
+      lineHeight: 19,
+      marginTop: 10,
+    },
+    cardFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 14,
+      paddingTop: 12,
+      borderTopWidth: 1,
+      borderTopColor: c.borderLight,
+    },
+    capacity: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    capacityText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: c.textSecondary,
+    },
+    bookLink: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    bookText: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: c.brand,
+    },
+  });

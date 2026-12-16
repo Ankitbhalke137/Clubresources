@@ -1,182 +1,252 @@
-import { ScrollView, Text, View, ActivityIndicator } from 'react-native';
+import { useMemo } from 'react';
+import {
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useQuery } from '@tanstack/react-query';
+import { isToday, isYesterday, parseISO } from 'date-fns';
+import { Activity, Clock, Inbox } from 'lucide-react-native';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
-import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import { QueryError } from '@/components/ui/query-error';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ScreenHeader } from '@/components/ui/screen-header';
+import { activityMeta, formatRelative } from '@/lib/meta';
+import { useAppColors, useStyles } from '@/hooks/use-app-colors';
+import { MaxContentWidth, Radius, type AppColors } from '@/constants/theme';
+import type { ActivityLog } from '@/types';
 
 export default function ActivityScreen() {
   const { activeTenant } = useAuth();
   const tenantId = activeTenant?.id;
+  const c = useAppColors();
+  const styles = useStyles(makeStyles);
 
-  const { data: activity = [], isLoading } = useQuery({
+  const {
+    data: activity = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isRefetching,
+  } = useQuery({
     queryKey: ['activity', tenantId],
     queryFn: async () => {
-      if (!tenantId) return [];
+      if (!tenantId) return [] as ActivityLog[];
       const { activity: acts } = await api.get(`/activity?tenant_id=${tenantId}`);
-      return acts as any[];
+      return acts as ActivityLog[];
     },
     enabled: !!tenantId,
   });
 
+  const groups = useMemo(() => {
+    const buckets: { title: string; items: ActivityLog[] }[] = [];
+    for (const item of activity) {
+      const date = parseISO(item.created_at);
+      const title = isToday(date) ? 'Today' : isYesterday(date) ? 'Yesterday' : date.toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+      const bucket = buckets.find((b) => b.title === title);
+      if (bucket) bucket.items.push(item);
+      else buckets.push({ title, items: [item] });
+    }
+    return buckets;
+  }, [activity]);
+
   if (!tenantId) {
     return (
-      <View style={styles.empty}>
-        <Text style={styles.emptyTitle}>Select a campus first</Text>
-        <Text style={styles.emptySub}>Go to Dashboard and choose a campus or club.</Text>
-      </View>
-    );
-  }
-
-  if (isLoading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color="#0284c7" />
+      <View style={styles.container}>
+        <ScreenHeader title="Activity" subtitle="Bookings and approvals" icon={Activity} />
+        <EmptyState
+          icon={Activity}
+          title="Select a campus first"
+          description="Go to the Dashboard and choose a campus or club to see its activity."
+        />
       </View>
     );
   }
 
   return (
     <View style={styles.container}>
+      <ScreenHeader
+        title="Activity"
+        subtitle={activeTenant?.name}
+        icon={Activity}
+        right={<Text style={styles.countLabel}>{activity.length} events</Text>}
+      />
+
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={() => void refetch()}
+            tintColor={c.brand}
+            colors={[c.brand]}
+          />
+        }
       >
-        <View style={styles.header}>
-          <Text style={styles.title}>Activity log</Text>
-          <Text style={styles.sub}>{activeTenant?.name}</Text>
+        <View style={styles.page}>
+          {isLoading ? (
+            <View style={styles.skeletonList}>
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} width="100%" height={64} />
+              ))}
+            </View>
+          ) : isError ? (
+            <QueryError message={(error as Error)?.message} onRetry={() => void refetch()} />
+          ) : activity.length === 0 ? (
+            <EmptyState
+              icon={Inbox}
+              title="No recent activity"
+              description="New bookings, approvals and cancellations will show up here."
+            />
+          ) : (
+            groups.map((group) => (
+              <View key={group.title} style={styles.group}>
+                <Text style={styles.groupTitle}>{group.title}</Text>
+                <View style={styles.timeline}>
+                  {group.items.map((item, index) => (
+                    <TimelineItem
+                      key={item.id}
+                      item={item}
+                      isLast={index === group.items.length - 1}
+                    />
+                  ))}
+                </View>
+              </View>
+            ))
+          )}
         </View>
-
-        {activity.length === 0 ? (
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>No recent activity</Text>
-            <Text style={styles.emptySub}>Bookings and approvals will appear here.</Text>
-          </View>
-        ) : (
-          <View style={styles.listContent}>
-            {activity.map((item) => (
-              <ActivityRow key={item.id} item={item} />
-            ))}
-          </View>
-        )}
       </ScrollView>
     </View>
   );
 }
 
-function ActivityRow({ item }: { item: any }) {
-  const actionLabels: Record<string, string> = {
-    booking_created: 'Booking requested',
-    booking_approved: 'Booking approved',
-    booking_rejected: 'Booking rejected',
-    booking_cancelled: 'Booking cancelled',
-  };
-
-  const time = new Date(item.created_at).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+function TimelineItem({ item, isLast }: { item: ActivityLog; isLast: boolean }) {
+  const c = useAppColors();
+  const styles = useStyles(makeStyles);
+  const meta = activityMeta(item.action, c);
+  const Icon = meta.icon;
 
   return (
-    <Card padded style={styles.card}>
-      <View style={styles.row}>
-        <View style={styles.info}>
-          <Text style={styles.action}>{actionLabels[item.action] || item.action}</Text>
-          <Text style={styles.meta}>{item.user_name} &bull; {time}</Text>
+    <View style={styles.item}>
+      <View style={styles.rail}>
+        <View style={[styles.dot, { backgroundColor: meta.soft }]}>
+          <Icon size={15} color={meta.color} strokeWidth={2.2} />
         </View>
-        <Badge variant="info">
-          <Text style={styles.targetText}>{item.target_type}</Text>
-        </Badge>
+        {!isLast && <View style={styles.connector} />}
       </View>
-    </Card>
+      <View style={styles.itemCard}>
+        <Text style={styles.itemTitle}>{meta.label}</Text>
+        <View style={styles.itemMetaRow}>
+          <Text style={styles.itemMeta} numberOfLines={1}>
+            {item.user_name ?? 'Someone'}
+          </Text>
+          <View style={styles.metaDivider} />
+          <Clock size={11} color={c.textMuted} strokeWidth={2.4} />
+          <Text style={styles.itemMeta}>{formatRelative(item.created_at)}</Text>
+        </View>
+      </View>
+    </View>
   );
 }
 
-const styles: { [key: string]: any } = {
-  container: {
-    flex: 1,
-    backgroundColor: '#f8fafc',
-  },
-  scrollContent: {
-    paddingBottom: 24,
-  },
-  header: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    marginBottom: 16,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: '#0f172a',
-    letterSpacing: -0.5,
-  },
-  sub: {
-    fontSize: 15,
-    color: '#64748b',
-    marginTop: 4,
-  },
-  listContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 8,
-  },
-  card: {
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    marginHorizontal: 20,
-    marginBottom: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
-    elevation: 1,
-  },
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  info: {
-    flex: 1,
-  },
-  action: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#0f172a',
-  },
-  meta: {
-    fontSize: 13,
-    color: '#64748b',
-    marginTop: 2,
-  },
-  targetText: {
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
-  empty: {
-    marginTop: 60,
-    alignItems: 'center',
-    paddingHorizontal: 40,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0f172a',
-  },
-  emptySub: {
-    fontSize: 14,
-    color: '#64748b',
-    marginTop: 6,
-    textAlign: 'center',
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-};
+const makeStyles = (c: AppColors) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: c.bg,
+    },
+    scrollContent: {
+      paddingBottom: 24,
+    },
+    page: {
+      width: '100%',
+      maxWidth: MaxContentWidth,
+      alignSelf: 'center',
+      paddingHorizontal: 20,
+    },
+    countLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: c.textMuted,
+    },
+    skeletonList: {
+      gap: 10,
+    },
+    group: {
+      marginBottom: 20,
+    },
+    groupTitle: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: c.textSecondary,
+      textTransform: 'uppercase',
+      letterSpacing: 0.8,
+      marginBottom: 10,
+      marginLeft: 2,
+    },
+    timeline: {
+      gap: 0,
+    },
+    item: {
+      flexDirection: 'row',
+      gap: 12,
+    },
+    rail: {
+      alignItems: 'center',
+      width: 34,
+    },
+    dot: {
+      width: 34,
+      height: 34,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    connector: {
+      flex: 1,
+      width: 2,
+      backgroundColor: c.border,
+      marginVertical: 4,
+      borderRadius: 1,
+    },
+    itemCard: {
+      flex: 1,
+      marginBottom: 12,
+      paddingVertical: 11,
+      paddingHorizontal: 14,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.border,
+      borderRadius: Radius.md,
+    },
+    itemTitle: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: c.text,
+    },
+    itemMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      marginTop: 4,
+    },
+    itemMeta: {
+      fontSize: 12,
+      color: c.textMuted,
+      fontWeight: '600',
+      flexShrink: 1,
+    },
+    metaDivider: {
+      width: 3,
+      height: 3,
+      borderRadius: 1.5,
+      backgroundColor: c.textMuted,
+      marginHorizontal: 2,
+    },
+  });

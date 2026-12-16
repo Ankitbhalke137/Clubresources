@@ -1,38 +1,61 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  AlertCircle,
+  ArrowRight,
+  GraduationCap,
+  Lock,
+  Mail,
+  UserRound,
+  UserPlus,
+} from 'lucide-react-native';
 import { useAuth } from '@/contexts/AuthContext';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { api } from '@/lib/api';
+import { useAppColors, useStyles } from '@/hooks/use-app-colors';
+import { MaxContentWidth, Radius, elevation, type AppColors } from '@/constants/theme';
 
 export default function SignupScreen() {
   const router = useRouter();
   const { login } = useAuth();
+  const insets = useSafeAreaInsets();
+  const c = useAppColors();
+  const styles = useStyles(makeStyles);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSignup = async (e: any) => {
+  const handleSignup = async (e?: any) => {
     e?.preventDefault();
     setError('');
 
     const trimmedName = name.trim();
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedName) {
-      setError('Please enter your name');
+      setError('Please enter your name.');
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setError('Enter a valid email address');
+      setError('Enter a valid email address.');
       return;
     }
     if (password.length < 8) {
-      setError('Password must be at least 8 characters');
+      setError('Password must be at least 8 characters.');
       return;
     }
 
@@ -54,156 +77,210 @@ export default function SignupScreen() {
 
   return (
     <View style={styles.container}>
-      <LinearGradient
-        colors={['#0ea5e9', '#0284c7', '#0c4a6e']}
-        style={styles.header}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.flex}
       >
-        <View style={styles.headerContent}>
-          <Text style={styles.headerTitle}>Campus</Text>
-          <Text style={styles.headerSub}>Create your account</Text>
-        </View>
-      </LinearGradient>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <LinearGradient
+            colors={c.gradient}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={[styles.hero, { paddingTop: insets.top + 34 }]}
+          >
+            <View style={styles.heroBubble} />
+            <View style={styles.logo}>
+              <GraduationCap size={30} color={c.onGradient} strokeWidth={2} />
+            </View>
+            <Text style={styles.brand}>Join Campus</Text>
+            <Text style={styles.tagline}>Book rooms, kits and event spaces</Text>
+          </LinearGradient>
 
-      <KeyboardAvoidingView behavior="padding" style={styles.formContainer}>
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          <Card padded className="mb-6" style={styles.card}>
-            <Text style={styles.cardTitle}>Join Campus</Text>
-            <Text style={styles.cardSub}>Book rooms, kits, and event spaces</Text>
+          <View style={styles.formWrap}>
+            <Card elevated style={styles.card}>
+              <Text style={styles.cardTitle}>Create your account</Text>
+              <Text style={styles.cardSub}>It only takes a minute.</Text>
 
-            <Input
-              label="Full name"
-              placeholder="Alex Rivera"
-              value={name}
-              onChangeText={setName}
-              className="mb-4"
-            />
-            <Input
-              label="Email"
-              placeholder="name@campus.edu"
-              autoCapitalize="none"
-              keyboardType="email-address"
-              value={email}
-              onChangeText={setEmail}
-              className="mb-4"
-            />
-            <Input
-              label="Password"
-              secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-              className="mb-6"
-            />
+              <Input
+                label="Full name"
+                placeholder="Alex Rivera"
+                autoCapitalize="words"
+                autoComplete="name"
+                icon={UserRound}
+                value={name}
+                onChangeText={setName}
+              />
+              <Input
+                label="Email"
+                placeholder="name@campus.edu"
+                autoCapitalize="none"
+                autoComplete="email"
+                keyboardType="email-address"
+                icon={Mail}
+                value={email}
+                onChangeText={setEmail}
+              />
+              <Input
+                label="Password"
+                placeholder="At least 8 characters"
+                icon={Lock}
+                secureTextEntry
+                autoComplete="new-password"
+                hint="Use 8 or more characters for a stronger password."
+                value={password}
+                onChangeText={setPassword}
+                onSubmitEditing={handleSignup}
+                returnKeyType="go"
+                containerStyle={{ marginBottom: 18 }}
+              />
 
-            {error && (
-              <View style={styles.errorRow}>
-                <Text style={styles.errorText}>{error}</Text>
-              </View>
-            )}
+              {error ? (
+                <View style={styles.errorRow}>
+                  <AlertCircle size={16} color={c.danger} strokeWidth={2.2} />
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              ) : null}
 
-            <Button
-              onPress={handleSignup}
-              loading={loading}
-              className="mb-6"
-              disabled={loading}
-            >
-              Create account
-            </Button>
+              <Button
+                label="Create account"
+                icon={UserPlus}
+                size="lg"
+                onPress={handleSignup}
+                loading={loading}
+                disabled={loading}
+                fullWidth
+              />
 
-            <TouchableOpacity onPress={() => router.push('/login' as any)} style={styles.dividerRow}>
-              <Text style={styles.dividerText}>Already have an account?</Text>
-              <Text style={styles.dividerLink}>Sign in</Text>
-            </TouchableOpacity>
-          </Card>
+              <Pressable
+                onPress={() => router.push('/login')}
+                style={styles.switchRow}
+                accessibilityRole="button"
+              >
+                <Text style={styles.switchText}>Already have an account?</Text>
+                <Text style={styles.switchLink}>Sign in</Text>
+                <ArrowRight size={14} color={c.brand} strokeWidth={2.6} />
+              </Pressable>
+            </Card>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
   );
-
 }
 
-const styles: { [key: string]: any } = {
-  container: {
-    flex: 1,
-    backgroundColor: '#f8fafc',
-  },
-  header: {
-    paddingTop: 60,
-    paddingBottom: 40,
-    paddingHorizontal: 24,
-    alignItems: 'center',
-  },
-  headerContent: {
-    alignItems: 'center',
-  },
-  headerTitle: {
-    fontSize: 34,
-    fontWeight: '800',
-    color: '#ffffff',
-    letterSpacing: -0.5,
-  },
-  headerSub: {
-    fontSize: 16,
-    color: '#bae6fd',
-    marginTop: 6,
-    textAlign: 'center',
-  },
-  formContainer: {
-    flex: 1,
-    paddingHorizontal: 20,
-  },
-  scrollContent: {
-    paddingTop: 10,
-    paddingBottom: 40,
-    alignItems: 'center',
-  },
-  card: {
-    width: '100%',
-    maxWidth: 420,
-    backgroundColor: '#ffffff',
-    borderRadius: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  cardTitle: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#0f172a',
-    marginBottom: 4,
-    textAlign: 'center',
-  },
-  cardSub: {
-    fontSize: 15,
-    color: '#64748b',
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  errorRow: {
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  errorText: {
-    color: '#ef4444',
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-  },
-  dividerText: {
-    fontSize: 14,
-    color: '#64748b',
-  },
-  dividerLink: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#0284c7',
-  },
-};
+const makeStyles = (c: AppColors) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: c.bg,
+    },
+    flex: {
+      flex: 1,
+    },
+    scrollContent: {
+      flexGrow: 1,
+      paddingBottom: 32,
+    },
+    hero: {
+      paddingBottom: 58,
+      paddingHorizontal: 24,
+      alignItems: 'center',
+      borderBottomLeftRadius: Radius.xl,
+      borderBottomRightRadius: Radius.xl,
+      overflow: 'hidden',
+    },
+    heroBubble: {
+      position: 'absolute',
+      top: -60,
+      right: -40,
+      width: 180,
+      height: 180,
+      borderRadius: 90,
+      backgroundColor: 'rgba(255,255,255,0.08)',
+    },
+    logo: {
+      width: 62,
+      height: 62,
+      borderRadius: 20,
+      backgroundColor: 'rgba(255,255,255,0.18)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.3)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    brand: {
+      fontSize: 30,
+      fontWeight: '800',
+      color: c.onGradient,
+      letterSpacing: -0.6,
+      marginTop: 12,
+    },
+    tagline: {
+      fontSize: 14,
+      color: c.gradientSubtext,
+      marginTop: 4,
+    },
+    formWrap: {
+      width: '100%',
+      maxWidth: MaxContentWidth,
+      alignSelf: 'center',
+      paddingHorizontal: 20,
+      marginTop: -36,
+    },
+    card: {
+      borderRadius: Radius.xl,
+      padding: 20,
+      ...elevation(c, 'lg'),
+    },
+    cardTitle: {
+      fontSize: 23,
+      fontWeight: '800',
+      color: c.text,
+      textAlign: 'center',
+      letterSpacing: -0.5,
+    },
+    cardSub: {
+      fontSize: 14,
+      color: c.textSecondary,
+      textAlign: 'center',
+      marginTop: 4,
+      marginBottom: 20,
+    },
+    errorRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      padding: 11,
+      borderRadius: Radius.sm,
+      backgroundColor: c.dangerSoft,
+      borderWidth: 1,
+      borderColor: c.dangerBorder,
+      marginBottom: 14,
+    },
+    errorText: {
+      flex: 1,
+      color: c.dangerText,
+      fontSize: 13,
+      fontWeight: '600',
+    },
+    switchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      marginTop: 18,
+    },
+    switchText: {
+      fontSize: 13,
+      color: c.textSecondary,
+    },
+    switchLink: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: c.brand,
+    },
+  });

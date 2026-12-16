@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useAuthStore } from '@/store/auth';
-import { api, loadDemoMode, setToken, removeToken, getToken } from '@/lib/api';
+import { api, loadDemoMode, setToken, removeToken, getToken, setUnauthorizedHandler } from '@/lib/api';
 import { User, Membership, Tenant } from '@/types';
 
 const AuthContext = createContext<{
@@ -26,6 +26,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setActiveTenant(list[0].tenant);
     }
   }, [setMemberships, setActiveTenant]);
+
+  const logout = useCallback(async () => {
+    await removeToken();
+    storeLogout();
+  }, [storeLogout]);
+
+  // When the API returns 401 anywhere, clear the expired session so the
+  // auth gate redirects to the login screen instead of leaving a broken state.
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      void logout();
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [logout]);
 
   useEffect(() => {
     let mounted = true;
@@ -56,11 +70,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // ignore — profile data can be retried from the profile screen
     }
     setIsLoading(false);
-  };
-
-  const logout = async () => {
-    await removeToken();
-    storeLogout();
   };
 
   const refresh = async () => {

@@ -182,9 +182,33 @@ export async function removeToken(): Promise<void> {
   await SecureStore.deleteItemAsync(TOKEN_KEY);
 }
 
+// ---------------------------------------------------------------------------
+// 401 handling — notify the app when a session expires so it can log out.
+// ---------------------------------------------------------------------------
+
+let unauthorizedHandler: (() => void) | null = null;
+
+/**
+ * Register a callback invoked when the API rejects the current session (401).
+ * Auth paths (/auth/*) never trigger it. Pass null to unregister.
+ */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+function notifyUnauthorized(path: string): void {
+  if (path.startsWith('/auth/')) return;
+  unauthorizedHandler?.();
+}
+
 async function request(input: string, init?: RequestInit) {
   if (demoMode) {
-    return handleMock(input, init);
+    try {
+      return await handleMock(input, init);
+    } catch (err) {
+      if ((err as { status?: number })?.status === 401) notifyUnauthorized(input);
+      throw err;
+    }
   }
 
   const token = await getToken();
@@ -209,6 +233,7 @@ async function request(input: string, init?: RequestInit) {
   }
 
   if (res.status === 401) {
+    notifyUnauthorized(input);
     const err = new Error('Session expired') as Error & { status: 401 };
     err.status = 401;
     throw err;
