@@ -34,19 +34,17 @@ Published so far:
 | Target runtime | Update group | Purpose |
 | --- | --- | --- |
 | 1.0.0 | `37b7e4da-2366-48c9-b452-90b9629340c7` | "Version 1.1.0 is ready" gate |
+| 1.0.0 | `7e21ec27-e67e-40cf-b7ce-4ee08e222139` | Repointed the 1.0.0 gate at 1.1.1 (push-enabled build) |
+| 1.1.0 | `68f14bc5-6179-4be4-a95b-3f5c17ad593b` | Gate for 1.1.0 devices pointing at 1.1.1 |
 
-## Does not work yet: push notifications
+## Push notifications (from 1.1.1)
 
-`POST /push/broadcast` exists and is admin-only, but there is nothing to broadcast
-to:
+FCM is configured for the push-enabled build:
 
-- No `google-services.json` / `android.googleServicesFile` is configured, so no
-  Android device can obtain an Expo push token. `registerForPushNotificationsAsync`
-  swallows the failure and returns `null`.
-- Both production builds are Android, so the only tokens ever registered came from
-  an iOS development client (1 row in `push_tokens`).
+- `app.json` sets `android.googleServicesFile`; the file is resolved from the EAS
+  environment at build time and never committed (it is gitignored).
+- Devices register an Expo push token via `POST /push/register`.
+- `POST /push/broadcast` (admin-only) sends the message to every registered token.
 
-To make push real: create a Firebase project, add the Android app
-`com.clubresources.app`, then upload the FCM V1 service account key with
-`npx eas-cli@latest credentials --platform android`, and add
-`"googleServicesFile": "./google-services.json"` under `expo.android`.
+Builds older than 1.1.1 predate push support and cannot receive a broadcast, so
+use the update gate above to notify them instead.
