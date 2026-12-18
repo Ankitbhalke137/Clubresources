@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Visual metadata mappers and date/time formatting helpers for resources,
+ * bookings, and activity feed items.
+ */
+
 import {
   BadgeCheck,
   Ban,
@@ -13,16 +18,29 @@ import {
 } from 'lucide-react-native';
 import { format, formatDistanceToNowStrict, isValid, parseISO } from 'date-fns';
 import type { AppColors } from '@/constants/theme';
+import type { BadgeVariant } from '@/components/ui/badge';
 
+/**
+ * Resolved visual presentation tokens for a domain entity or status.
+ */
 export interface Meta {
+  /** Human-readable display label. */
   label: string;
+  /** Semantic Lucide icon component. */
   icon: LucideIcon;
-  /** Strong color for icons / text. */
+  /** Strong foreground color for icons and text. */
   color: string;
-  /** Tinted background that pairs with `color`. */
+  /** Soft tinted background pairing with `color`. */
   soft: string;
 }
 
+/**
+ * Resolves icon, label, and color tokens for a campus resource type.
+ *
+ * @param type - Resource category (`'room'`, `'kit'`, `'event_space'`, or fallback).
+ * @param c - Active theme palette.
+ * @returns Visual metadata for cards and rows.
+ */
 export function resourceMeta(type: string, c: AppColors): Meta {
   switch (type) {
     case 'room':
@@ -41,7 +59,17 @@ export function resourceMeta(type: string, c: AppColors): Meta {
   }
 }
 
-export function bookingStatusMeta(status: string, c: AppColors): Meta & { variant: 'success' | 'warning' | 'danger' | 'default' } {
+/**
+ * Resolves icon, colors, and {@link BadgeVariant} for a booking workflow status.
+ *
+ * @param status - Booking status string (`'approved'`, `'pending'`, `'rejected'`, `'cancelled'`).
+ * @param c - Active theme palette.
+ * @returns Visual metadata extended with the matching badge `variant`.
+ */
+export function bookingStatusMeta(
+  status: string,
+  c: AppColors
+): Meta & { variant: BadgeVariant } {
   switch (status) {
     case 'approved':
       return { label: 'Approved', icon: CircleCheckBig, color: c.successText, soft: c.successSoft, variant: 'success' };
@@ -56,6 +84,13 @@ export function bookingStatusMeta(status: string, c: AppColors): Meta & { varian
   }
 }
 
+/**
+ * Resolves icon, label, and colors for an audit activity log action key.
+ *
+ * @param action - Activity action identifier (e.g. `'booking_created'`).
+ * @param c - Active theme palette.
+ * @returns Visual metadata for timeline entries.
+ */
 export function activityMeta(action: string, c: AppColors): Meta {
   switch (action) {
     case 'booking_created':
@@ -71,12 +106,27 @@ export function activityMeta(action: string, c: AppColors): Meta {
   }
 }
 
+/**
+ * Safely parses an ISO-8601 timestamp string, returning `null` if malformed.
+ *
+ * @param value - ISO timestamp string.
+ * @returns Valid `Date` instance, or `null`.
+ */
 function safeParse(value: string): Date | null {
   const date = parseISO(value);
   return isValid(date) ? date : null;
 }
 
-/** "Wed, Mar 4 · 2:00 PM – 4:00 PM" (falls back to the raw value). */
+/**
+ * Formats a start/end ISO timestamp pair into a concise human-readable range.
+ *
+ * @example
+ * `"Wed, Mar 4 · 2:00 PM – 4:00 PM"` (same day) or `"Mar 4, 2:00 PM – Mar 5, 4:00 PM"`.
+ *
+ * @param startISO - Reservation start timestamp (ISO-8601).
+ * @param endISO - Reservation end timestamp (ISO-8601).
+ * @returns Formatted range string, falling back to `startISO` on parse failure.
+ */
 export function formatTimeRange(startISO: string, endISO: string): string {
   const start = safeParse(startISO);
   const end = safeParse(endISO);
@@ -88,20 +138,35 @@ export function formatTimeRange(startISO: string, endISO: string): string {
   return `${format(start, 'MMM d, h:mm a')} – ${format(end, 'MMM d, h:mm a')}`;
 }
 
-/** Short "Mar 4" style label. */
+/**
+ * Formats an ISO timestamp into a compact `"Mar 4"` calendar label.
+ *
+ * @param value - ISO-8601 timestamp string.
+ * @returns Formatted short date or raw `value` when unparseable.
+ */
 export function formatShortDate(value: string): string {
   const date = safeParse(value);
   return date ? format(date, 'MMM d') : value;
 }
 
-/** Splits a date into a compact calendar tile: { month: 'MAR', day: '4' }. */
+/**
+ * Splits an ISO timestamp into compact month/day tokens for dashboard date tiles.
+ *
+ * @param value - ISO-8601 timestamp string.
+ * @returns Object `{ month: 'MAR', day: '4' }`, or dashes when invalid.
+ */
 export function formatDateTile(value: string): { month: string; day: string } {
   const date = safeParse(value);
   if (!date) return { month: '—', day: '—' };
   return { month: format(date, 'MMM').toUpperCase(), day: format(date, 'd') };
 }
 
-/** "2 hours ago" style relative label for activity feeds. */
+/**
+ * Formats an ISO timestamp into a relative distance string (e.g. `"2 hours ago"`).
+ *
+ * @param value - ISO-8601 timestamp string.
+ * @returns Relative time label, falling back to {@link formatShortDate}.
+ */
 export function formatRelative(value: string): string {
   const date = safeParse(value);
   if (!date) return formatShortDate(value);

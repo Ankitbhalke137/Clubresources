@@ -1,3 +1,9 @@
+/**
+ * @fileoverview Primary Dashboard screen styled in Burgundy Wine & Warm Pearl,
+ * featuring GSAP hero orbs, animated KPI counters, interactive campus switcher,
+ * quick actions, upcoming bookings, and Burgundy & Black InteractiveCard spaces.
+ */
+
 import { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -12,6 +18,7 @@ import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  ArrowRight,
   Bell,
   Building2,
   CalendarDays,
@@ -23,20 +30,36 @@ import {
   Package,
   Sparkles,
   Timer,
+  Users,
   type LucideIcon,
 } from 'lucide-react-native';
 import { useAuth } from '@/contexts/AuthContext';
-import { api } from '@/lib/api';
-import { Card } from '@/components/ui/card';
+import {
+  GsapCounterText,
+  GsapFloatingOrb,
+  GsapPressable,
+  GsapPulseDot,
+  GsapReveal,
+  GsapRotate,
+} from '@/components/ui/animated';
 import { Badge } from '@/components/ui/badge';
-import { Skeleton } from '@/components/ui/skeleton';
-import { SectionHeader } from '@/components/ui/screen-header';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { InteractiveCard } from '@/components/ui/interactive-card';
+import { SectionHeader } from '@/components/ui/screen-header';
+import { Skeleton } from '@/components/ui/skeleton';
+import { api } from '@/lib/api';
 import { formatDateTile, formatTimeRange, resourceMeta } from '@/lib/meta';
 import { useAppColors, useStyles } from '@/hooks/use-app-colors';
 import { MaxContentWidth, Radius, elevation, type AppColors } from '@/constants/theme';
 import type { Booking, Membership, Resource } from '@/types';
 
+/**
+ * Authenticated home dashboard scoped to the user's active campus/club tenant.
+ *
+ * @returns The rendered dashboard view, skeleton placeholder, or `null` when unauthenticated.
+ */
 export default function DashboardScreen() {
   const { user, memberships, isLoading, activeTenant, setActiveTenant } = useAuth();
   const router = useRouter();
@@ -44,6 +67,7 @@ export default function DashboardScreen() {
   const c = useAppColors();
   const styles = useStyles(makeStyles);
   const [campusMenuOpen, setCampusMenuOpen] = useState(false);
+  // Capture mount timestamp once so `upcoming` stays memoized without impure Date.now() calls.
   const [now] = useState(() => Date.now());
 
   const selectedTenantId = activeTenant?.id ?? null;
@@ -98,11 +122,19 @@ export default function DashboardScreen() {
     [bookings, now]
   );
 
+  /**
+   * Switches the active tenant across the app and collapses the campus selector menu.
+   *
+   * @param item - Selected campus/club membership entry.
+   */
   const handleTenantSelect = (item: Membership) => {
     setActiveTenant(item.tenant);
     setCampusMenuOpen(false);
   };
 
+  /**
+   * Triggers parallel refresh for both bookings and resources queries.
+   */
   const refreshAll = () => {
     void refetchBookings();
     void refetchResources();
@@ -133,59 +165,66 @@ export default function DashboardScreen() {
         }
       >
         <View style={styles.page}>
-          {/* Hero */}
+          {/* Burgundy Wine hero banner with GSAP floating orbs and campus switcher */}
           <LinearGradient
             colors={c.gradient}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={[styles.hero, { paddingTop: insets.top + 18 }]}
           >
-            <View style={styles.heroBubbleLarge} />
-            <View style={styles.heroBubbleSmall} />
+            <GsapFloatingOrb distanceY={12} distanceX={-8} duration={3.9} style={styles.heroBubbleLarge} />
+            <GsapFloatingOrb
+              distanceY={-10}
+              distanceX={9}
+              duration={4.5}
+              delay={0.7}
+              style={styles.heroBubbleSmall}
+            />
 
-            <View style={styles.heroTop}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{initial}</Text>
+            <GsapReveal y={10} scale={0.98} duration={0.42}>
+              <View style={styles.heroTop}>
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{initial}</Text>
+                </View>
+                <View style={styles.heroGreeting}>
+                  <Text style={styles.hello}>Welcome back</Text>
+                  <Text style={styles.name} numberOfLines={1}>
+                    {user.name}
+                  </Text>
+                </View>
+                <View style={styles.rolePill}>
+                  <Sparkles size={11} color={c.onGradient} strokeWidth={2.4} />
+                  <Text style={styles.rolePillText}>{user.role}</Text>
+                </View>
               </View>
-              <View style={styles.heroGreeting}>
-                <Text style={styles.hello}>Welcome back</Text>
-                <Text style={styles.name} numberOfLines={1}>
-                  {user.name}
-                </Text>
-              </View>
-              <View style={styles.rolePill}>
-                <Sparkles size={11} color={c.onGradient} strokeWidth={2.4} />
-                <Text style={styles.rolePillText}>{user.role}</Text>
-              </View>
-            </View>
 
-            <Text style={styles.heroSub}>Campus resource &amp; booking portal</Text>
+              <Text style={styles.heroSub}>Campus resource &amp; booking portal</Text>
 
-            <Pressable
-              onPress={() => setCampusMenuOpen((open) => !open)}
-              accessibilityRole="button"
-              accessibilityLabel="Switch campus or club"
-              style={({ pressed }) => [styles.campusPicker, pressed && styles.campusPickerPressed]}
-            >
-              <View style={styles.campusIcon}>
-                <Building2 size={16} color={c.onGradient} strokeWidth={2.2} />
-              </View>
-              <View style={styles.campusText}>
-                <Text style={styles.campusLabel}>Active campus</Text>
-                <Text style={styles.campusValue} numberOfLines={1}>
-                  {activeTenant?.name ?? (memberships.length ? 'Select a campus' : 'No memberships yet')}
-                </Text>
-              </View>
-              <ChevronDown
-                size={18}
-                color={c.onGradient}
-                strokeWidth={2.4}
-                style={campusMenuOpen ? styles.chevronOpen : undefined}
-              />
-            </Pressable>
+              <GsapPressable
+                onPress={() => setCampusMenuOpen((open) => !open)}
+                pressedScale={0.985}
+                hoverScale={1.008}
+                accessibilityRole="button"
+                accessibilityLabel="Switch campus or club"
+                style={styles.campusPicker}
+              >
+                <View style={styles.campusIcon}>
+                  <Building2 size={16} color={c.onGradient} strokeWidth={2.2} />
+                </View>
+                <View style={styles.campusText}>
+                  <Text style={styles.campusLabel}>Active campus</Text>
+                  <Text style={styles.campusValue} numberOfLines={1}>
+                    {activeTenant?.name ?? (memberships.length ? 'Select a campus' : 'No memberships yet')}
+                  </Text>
+                </View>
+                <GsapRotate active={campusMenuOpen}>
+                  <ChevronDown size={18} color={c.onGradient} strokeWidth={2.4} />
+                </GsapRotate>
+              </GsapPressable>
+            </GsapReveal>
 
             {campusMenuOpen && memberships.length > 0 && (
-              <View style={styles.campusMenu}>
+              <GsapReveal y={-6} scale={0.98} duration={0.22} style={styles.campusMenu}>
                 {memberships.map((item) => {
                   const active = item.tenant_id === selectedTenantId;
                   return (
@@ -202,25 +241,46 @@ export default function DashboardScreen() {
                         <Text style={styles.campusOptionName}>{item.tenant.name}</Text>
                         <Text style={styles.campusOptionRole}>{item.role}</Text>
                       </View>
-                      {active && <Check size={16} color={c.brandText} strokeWidth={3} />}
+                      {active && <Check size={16} color={c.onGradient} strokeWidth={3} />}
                     </Pressable>
                   );
                 })}
-              </View>
+              </GsapReveal>
             )}
           </LinearGradient>
 
-          {/* Stats */}
+          {/* Animated KPI stat cards */}
           {selectedTenantId ? (
             <View style={styles.statsRow}>
-              <StatCard icon={CalendarDays} label="Bookings" value={bookings.length} tint={c.brand} soft={c.brandSoft} />
-              <StatCard icon={Timer} label="Pending" value={pendingCount} tint={c.warning} soft={c.warningSoft} />
               <StatCard
+                index={0}
+                icon={CalendarDays}
+                label="Bookings"
+                value={bookings.length}
+                tint={c.statCampusText}
+                soft={c.statCampusBg}
+                dotColor={c.statCampusDot}
+                onPress={() => router.navigate('/bookings')}
+              />
+              <StatCard
+                index={1}
+                icon={Timer}
+                label="Pending"
+                value={pendingCount}
+                tint={c.statWarningText}
+                soft={c.statWarningBg}
+                dotColor={c.statWarningDot}
+                onPress={() => router.navigate('/bookings')}
+              />
+              <StatCard
+                index={2}
                 icon={CircleCheckBig}
                 label="Approved"
                 value={approvedCount}
-                tint={c.success}
-                soft={c.successSoft}
+                tint={c.statSuccessText}
+                soft={c.statSuccessBg}
+                dotColor={c.statSuccessDot}
+                onPress={() => router.navigate('/bookings')}
               />
             </View>
           ) : null}
@@ -244,44 +304,65 @@ export default function DashboardScreen() {
           ) : (
             <>
               {canManage && pendingCount > 0 && (
-                <Card onPress={() => router.navigate('/bookings')} style={styles.reviewCard}>
-                  <View style={styles.reviewIcon}>
-                    <Bell size={18} color={c.warningText} strokeWidth={2.2} />
-                  </View>
-                  <View style={styles.reviewText}>
-                    <Text style={styles.reviewTitle}>
-                      {pendingCount} request{pendingCount === 1 ? '' : 's'} awaiting review
-                    </Text>
-                    <Text style={styles.reviewSub}>Approve or reject them from the Bookings tab.</Text>
-                  </View>
-                  <ChevronRight size={18} color={c.textMuted} strokeWidth={2.2} />
-                </Card>
+                <View style={styles.reviewWrap}>
+                  <InteractiveCard
+                    variant="obsidian"
+                    index={2}
+                    onPress={() => router.navigate('/bookings')}
+                    accessibilityLabel={`${pendingCount} requests awaiting review`}
+                  >
+                    <View style={styles.reviewRow}>
+                      <View style={styles.reviewIcon}>
+                        <Bell size={18} color={c.warning} strokeWidth={2.2} />
+                      </View>
+                      <View style={styles.reviewText}>
+                        <View style={styles.reviewTitleRow}>
+                          <GsapPulseDot color={c.warning} size={7} />
+                          <Text style={styles.reviewTitle}>
+                            {pendingCount} request{pendingCount === 1 ? '' : 's'} awaiting review
+                          </Text>
+                        </View>
+                        <Text style={styles.reviewSub}>Tap to approve or reject in Bookings.</Text>
+                      </View>
+                      <ChevronRight size={18} color={c.cardDarkSubtext} strokeWidth={2.2} />
+                    </View>
+                  </InteractiveCard>
+                </View>
               )}
 
               {/* Quick actions */}
               <View style={styles.actionsRow}>
                 <QuickAction
+                  index={1}
                   icon={Package}
                   label="Browse"
                   caption="Resources"
+                  tint={c.brand}
+                  soft={c.brandSoft}
                   onPress={() => router.navigate('/resources')}
                 />
                 <QuickAction
+                  index={2}
                   icon={CalendarDays}
                   label="Bookings"
                   caption="Manage"
+                  tint={c.accentPurple}
+                  soft={c.accentPurpleSoft}
                   onPress={() => router.navigate('/bookings')}
                 />
                 <QuickAction
+                  index={3}
                   icon={Clock}
                   label="Activity"
                   caption="History"
+                  tint={c.success}
+                  soft={c.successSoft}
                   onPress={() => router.navigate('/activity')}
                 />
               </View>
 
-              {/* Upcoming */}
-              <Card style={styles.section}>
+              {/* Upcoming bookings */}
+              <Card animated index={3} style={styles.section}>
                 <SectionHeader title="Upcoming" actionLabel="View all" onAction={() => router.navigate('/bookings')} />
                 {upcoming.length === 0 ? (
                   <View style={styles.mutedRow}>
@@ -290,43 +371,45 @@ export default function DashboardScreen() {
                   </View>
                 ) : (
                   <View style={styles.listColumn}>
-                    {upcoming.map((booking) => {
+                    {upcoming.map((booking, idx) => {
                       const tile = formatDateTile(booking.start_time);
                       return (
-                        <View key={booking.id} style={styles.upcomingRow}>
-                          <View style={styles.dateTile}>
-                            <Text style={styles.dateTileMonth}>{tile.month}</Text>
-                            <Text style={styles.dateTileDay}>{tile.day}</Text>
+                        <GsapReveal key={booking.id} index={idx} y={10} delay={0.12}>
+                          <View style={styles.upcomingRow}>
+                            <View style={styles.dateTile}>
+                              <Text style={styles.dateTileMonth}>{tile.month}</Text>
+                              <Text style={styles.dateTileDay}>{tile.day}</Text>
+                            </View>
+                            <View style={styles.upcomingInfo}>
+                              <Text style={styles.upcomingName} numberOfLines={1}>
+                                {booking.resource_name ?? 'Resource'}
+                              </Text>
+                              <Text style={styles.upcomingTime} numberOfLines={1}>
+                                {formatTimeRange(booking.start_time, booking.end_time)}
+                              </Text>
+                            </View>
+                            <Badge variant={booking.status === 'approved' ? 'success' : 'warning'} dot>
+                              {booking.status}
+                            </Badge>
                           </View>
-                          <View style={styles.upcomingInfo}>
-                            <Text style={styles.upcomingName} numberOfLines={1}>
-                              {booking.resource_name ?? 'Resource'}
-                            </Text>
-                            <Text style={styles.upcomingTime} numberOfLines={1}>
-                              {formatTimeRange(booking.start_time, booking.end_time)}
-                            </Text>
-                          </View>
-                          <Badge variant={booking.status === 'approved' ? 'success' : 'warning'} dot>
-                            {booking.status}
-                          </Badge>
-                        </View>
+                        </GsapReveal>
                       );
                     })}
                   </View>
                 )}
               </Card>
 
-              {/* Resources */}
-              <Card style={styles.section}>
+              {/* Featured Spaces rendered with Burgundy Wine & Matte Black InteractiveCard */}
+              <View style={styles.featuredSection}>
                 <SectionHeader
-                  title="Available resources"
+                  title="Featured spaces"
                   actionLabel="Browse all"
                   onAction={() => router.navigate('/resources')}
                 />
                 {loadingResources ? (
                   <View style={styles.skeletonList}>
                     {[0, 1, 2].map((i) => (
-                      <Skeleton key={i} width="100%" height={58} />
+                      <Skeleton key={i} width="100%" height={116} />
                     ))}
                   </View>
                 ) : resourcesError ? (
@@ -334,15 +417,22 @@ export default function DashboardScreen() {
                     <Text style={styles.errorInline}>Couldn&apos;t load resources — tap to retry.</Text>
                   </Pressable>
                 ) : resources.length === 0 ? (
-                  <Text style={styles.mutedText}>No resources available for this campus yet.</Text>
+                  <Card>
+                    <Text style={styles.mutedText}>No resources available for this campus yet.</Text>
+                  </Card>
                 ) : (
-                  <View style={styles.listColumn}>
-                    {resources.slice(0, 4).map((resource) => (
-                      <ResourceRow key={resource.id} resource={resource} onPress={() => router.push(`/book/${resource.id}`)} />
+                  <View style={styles.featuredList}>
+                    {resources.slice(0, 4).map((resource, idx) => (
+                      <FeaturedResourceCard
+                        key={resource.id}
+                        index={idx}
+                        resource={resource}
+                        onBook={() => router.push(`/book/${resource.id}`)}
+                      />
                     ))}
                   </View>
                 )}
-              </Card>
+              </View>
             </>
           )}
         </View>
@@ -351,88 +441,160 @@ export default function DashboardScreen() {
   );
 }
 
+/**
+ * Animated dashboard metric card displaying a GSAP-counted KPI value.
+ */
 function StatCard({
+  index,
   icon: Icon,
   label,
   value,
   tint,
   soft,
+  dotColor,
+  onPress,
 }: {
+  index: number;
   icon: LucideIcon;
   label: string;
   value: number;
   tint: string;
   soft: string;
+  dotColor: string;
+  onPress: () => void;
 }) {
   const styles = useStyles(makeStyles);
   return (
-    <View style={[styles.statCard, { backgroundColor: soft }]}>
-      <Icon size={16} color={tint} strokeWidth={2.3} />
-      <Text style={styles.statValue}>{value}</Text>
-      <Text style={[styles.statLabel, { color: tint }]}>{label}</Text>
-    </View>
+    <GsapReveal index={index} y={14} style={styles.statWrap}>
+      <GsapPressable
+        onPress={onPress}
+        pressedScale={0.96}
+        hoverScale={1.02}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${value}`}
+        style={[styles.statCard, { backgroundColor: soft }]}
+      >
+        <View style={styles.statTop}>
+          <Icon size={16} color={tint} strokeWidth={2.3} />
+          <View style={[styles.statDot, { backgroundColor: dotColor }]} />
+        </View>
+        <GsapCounterText value={value} delay={index * 0.08} style={[styles.statValue, { color: tint }]} />
+        <Text style={[styles.statLabel, { color: tint }]}>{label}</Text>
+      </GsapPressable>
+    </GsapReveal>
   );
 }
 
+/**
+ * Quick navigation tile on the dashboard linking directly to a primary tab.
+ */
 function QuickAction({
+  index,
   icon: Icon,
   label,
   caption,
+  tint,
+  soft,
   onPress,
 }: {
+  index: number;
   icon: LucideIcon;
   label: string;
   caption: string;
+  tint: string;
+  soft: string;
   onPress: () => void;
 }) {
-  const c = useAppColors();
   const styles = useStyles(makeStyles);
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${label} ${caption}`}
-      style={({ pressed }) => [styles.quickAction, pressed && styles.quickActionPressed]}
-    >
-      <View style={styles.quickIcon}>
-        <Icon size={20} color={c.brand} strokeWidth={2.1} />
-      </View>
-      <Text style={styles.quickLabel}>{label}</Text>
-      <Text style={styles.quickCaption}>{caption}</Text>
-    </Pressable>
+    <GsapReveal index={index} y={14} style={styles.quickActionWrap}>
+      <GsapPressable
+        onPress={onPress}
+        pressedScale={0.96}
+        hoverScale={1.02}
+        accessibilityRole="button"
+        accessibilityLabel={`${label} ${caption}`}
+        style={styles.quickAction}
+      >
+        <View style={[styles.quickIcon, { backgroundColor: soft }]}>
+          <Icon size={20} color={tint} strokeWidth={2.1} />
+        </View>
+        <Text style={styles.quickLabel}>{label}</Text>
+        <Text style={styles.quickCaption}>{caption}</Text>
+      </GsapPressable>
+    </GsapReveal>
   );
 }
 
-function ResourceRow({ resource, onPress }: { resource: Resource; onPress: () => void }) {
+/**
+ * Interactive Burgundy Wine & Matte Black card previewing a featured resource with an
+ * expandable details drawer and direct booking CTA.
+ */
+function FeaturedResourceCard({
+  index,
+  resource,
+  onBook,
+}: {
+  index: number;
+  resource: Resource;
+  onBook: () => void;
+}) {
   const c = useAppColors();
   const styles = useStyles(makeStyles);
   const meta = resourceMeta(resource.type, c);
   const Icon = meta.icon;
 
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Book ${resource.name}`}
-      style={({ pressed }) => [styles.resourceRow, pressed && styles.resourceRowPressed]}
+    <InteractiveCard
+      index={index}
+      variant="burgundy"
+      expandLabel="Space details"
+      accessibilityLabel={`Inspect or book ${resource.name}`}
+      expandedContent={
+        <View style={styles.drawerContent}>
+          <Text style={styles.drawerText}>
+            {resource.description || 'Ready for instant member requests or lead approval.'}
+          </Text>
+          <Button
+            label="Book now"
+            trailingIcon={ArrowRight}
+            size="sm"
+            onPress={onBook}
+            fullWidth
+          />
+        </View>
+      }
     >
-      <View style={[styles.resourceIcon, { backgroundColor: meta.soft }]}>
-        <Icon size={18} color={meta.color} strokeWidth={2.1} />
+      <View style={styles.featuredTop}>
+        <View style={[styles.featuredIconWrap, { backgroundColor: meta.soft }]}>
+          <Icon size={20} color={meta.color} strokeWidth={2.1} />
+        </View>
+        <View style={styles.featuredInfo}>
+          <Text style={styles.featuredName} numberOfLines={1}>
+            {resource.name}
+          </Text>
+          <View style={styles.featuredMetaRow}>
+            <Text style={styles.featuredMetaText}>{meta.label}</Text>
+            {resource.capacity ? (
+              <>
+                <Text style={styles.featuredMetaDot}>·</Text>
+                <Users size={12} color={c.cardDarkSubtext} strokeWidth={2.2} />
+                <Text style={styles.featuredMetaText}>Capacity {resource.capacity}</Text>
+              </>
+            ) : null}
+          </View>
+        </View>
+        <Badge variant={resource.is_active ? 'success' : 'default'} dot>
+          {resource.is_active ? 'Available' : 'Inactive'}
+        </Badge>
       </View>
-      <View style={styles.resourceInfo}>
-        <Text style={styles.resourceName} numberOfLines={1}>
-          {resource.name}
-        </Text>
-        <Text style={styles.resourceMeta} numberOfLines={1}>
-          {meta.label}
-          {resource.capacity ? ` · seats ${resource.capacity}` : ''}
-        </Text>
-      </View>
-      <ChevronRight size={18} color={c.textMuted} strokeWidth={2.2} />
-    </Pressable>
+    </InteractiveCard>
   );
 }
 
+/**
+ * Loading skeleton matching the layout geometry of {@link DashboardScreen}.
+ */
 function DashboardSkeleton() {
   const styles = useStyles(makeStyles);
   return (
@@ -477,9 +639,9 @@ const makeStyles = (c: AppColors) =>
       position: 'absolute',
       top: -70,
       right: -50,
-      width: 190,
-      height: 190,
-      borderRadius: 95,
+      width: 195,
+      height: 195,
+      borderRadius: 98,
       backgroundColor: 'rgba(255,255,255,0.08)',
     },
     heroBubbleSmall: {
@@ -489,7 +651,7 @@ const makeStyles = (c: AppColors) =>
       width: 140,
       height: 140,
       borderRadius: 70,
-      backgroundColor: 'rgba(255,255,255,0.06)',
+      backgroundColor: 'rgba(255,255,255,0.05)',
     },
     heroTop: {
       flexDirection: 'row',
@@ -497,12 +659,12 @@ const makeStyles = (c: AppColors) =>
       gap: 12,
     },
     avatar: {
-      width: 46,
-      height: 46,
-      borderRadius: 23,
-      backgroundColor: 'rgba(255,255,255,0.18)',
-      borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.32)',
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      backgroundColor: c.heroGlass,
+      borderWidth: 1.5,
+      borderColor: c.heroGlassBorder,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -534,9 +696,9 @@ const makeStyles = (c: AppColors) =>
       paddingHorizontal: 10,
       paddingVertical: 5,
       borderRadius: Radius.pill,
-      backgroundColor: 'rgba(255,255,255,0.16)',
+      backgroundColor: c.heroGlass,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.25)',
+      borderColor: c.heroGlassBorder,
     },
     rolePillText: {
       fontSize: 10,
@@ -559,17 +721,14 @@ const makeStyles = (c: AppColors) =>
       paddingHorizontal: 12,
       borderRadius: Radius.md,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.22)',
-      backgroundColor: 'rgba(255,255,255,0.12)',
-    },
-    campusPickerPressed: {
-      backgroundColor: 'rgba(255,255,255,0.2)',
+      borderColor: c.heroGlassBorder,
+      backgroundColor: c.heroGlass,
     },
     campusIcon: {
-      width: 30,
-      height: 30,
-      borderRadius: 9,
-      backgroundColor: 'rgba(255,255,255,0.18)',
+      width: 32,
+      height: 32,
+      borderRadius: 10,
+      backgroundColor: 'rgba(255,255,255,0.16)',
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -589,15 +748,12 @@ const makeStyles = (c: AppColors) =>
       color: c.onGradient,
       marginTop: 2,
     },
-    chevronOpen: {
-      transform: [{ rotate: '180deg' }],
-    },
     campusMenu: {
       marginTop: 8,
       borderRadius: Radius.md,
-      backgroundColor: 'rgba(255,255,255,0.14)',
+      backgroundColor: 'rgba(0,0,0,0.22)',
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.22)',
+      borderColor: c.heroGlassBorder,
       overflow: 'hidden',
     },
     campusOption: {
@@ -608,10 +764,10 @@ const makeStyles = (c: AppColors) =>
       paddingHorizontal: 12,
     },
     campusOptionActive: {
-      backgroundColor: 'rgba(255,255,255,0.16)',
+      backgroundColor: 'rgba(255,255,255,0.14)',
     },
     campusOptionPressed: {
-      backgroundColor: 'rgba(255,255,255,0.24)',
+      backgroundColor: 'rgba(255,255,255,0.22)',
     },
     campusOptionText: {
       flex: 1,
@@ -633,18 +789,32 @@ const makeStyles = (c: AppColors) =>
       paddingHorizontal: 20,
       marginTop: 18,
     },
-    statCard: {
+    statWrap: {
       flex: 1,
+    },
+    statCard: {
       padding: 13,
       borderRadius: Radius.md,
       gap: 3,
+      borderWidth: 1,
+      borderColor: c.borderLight,
+      ...elevation(c, 'sm'),
+    },
+    statTop: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    statDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
     },
     statValue: {
       fontSize: 24,
       fontWeight: '800',
-      color: c.text,
       letterSpacing: -0.6,
-      marginTop: 4,
+      marginTop: 5,
     },
     statLabel: {
       fontSize: 11,
@@ -661,35 +831,39 @@ const makeStyles = (c: AppColors) =>
       fontWeight: '600',
       color: c.danger,
     },
-    reviewCard: {
+    reviewWrap: {
+      marginHorizontal: 20,
+      marginTop: 14,
+    },
+    reviewRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
-      marginHorizontal: 20,
-      marginTop: 10,
-      borderColor: c.warningBorder,
-      backgroundColor: c.warningSoft,
     },
     reviewIcon: {
       width: 38,
       height: 38,
       borderRadius: 12,
-      backgroundColor: c.surface,
+      backgroundColor: c.cardDarkPill,
       alignItems: 'center',
       justifyContent: 'center',
     },
     reviewText: {
       flex: 1,
     },
+    reviewTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
     reviewTitle: {
       fontSize: 14,
       fontWeight: '800',
-      color: c.warningText,
+      color: c.cardDarkText,
     },
     reviewSub: {
       fontSize: 12,
-      color: c.warningText,
-      opacity: 0.85,
+      color: c.cardDarkSubtext,
       marginTop: 2,
     },
     actionsRow: {
@@ -698,8 +872,10 @@ const makeStyles = (c: AppColors) =>
       paddingHorizontal: 20,
       marginTop: 16,
     },
-    quickAction: {
+    quickActionWrap: {
       flex: 1,
+    },
+    quickAction: {
       alignItems: 'flex-start',
       gap: 2,
       paddingVertical: 14,
@@ -710,15 +886,10 @@ const makeStyles = (c: AppColors) =>
       borderColor: c.border,
       ...elevation(c, 'sm'),
     },
-    quickActionPressed: {
-      opacity: 0.85,
-      transform: [{ scale: 0.98 }],
-    },
     quickIcon: {
       width: 38,
       height: 38,
       borderRadius: 12,
-      backgroundColor: c.brandSoft,
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: 8,
@@ -736,6 +907,58 @@ const makeStyles = (c: AppColors) =>
     section: {
       marginHorizontal: 20,
       marginTop: 18,
+    },
+    featuredSection: {
+      marginHorizontal: 20,
+      marginTop: 20,
+    },
+    featuredList: {
+      gap: 12,
+    },
+    featuredTop: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+    },
+    featuredIconWrap: {
+      width: 42,
+      height: 42,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    featuredInfo: {
+      flex: 1,
+    },
+    featuredName: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: c.cardDarkText,
+      letterSpacing: -0.2,
+    },
+    featuredMetaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      marginTop: 3,
+    },
+    featuredMetaText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: c.cardDarkSubtext,
+      textTransform: 'capitalize',
+    },
+    featuredMetaDot: {
+      fontSize: 12,
+      color: c.cardDarkSubtext,
+    },
+    drawerContent: {
+      gap: 10,
+    },
+    drawerText: {
+      fontSize: 13,
+      lineHeight: 19,
+      color: c.cardDarkSubtext,
     },
     skeletonList: {
       gap: 10,
@@ -802,38 +1025,6 @@ const makeStyles = (c: AppColors) =>
       fontSize: 12,
       color: c.textSecondary,
       marginTop: 2,
-    },
-    resourceRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-      paddingVertical: 8,
-      paddingHorizontal: 10,
-      borderRadius: Radius.md,
-    },
-    resourceRowPressed: {
-      backgroundColor: c.surfaceAlt,
-    },
-    resourceIcon: {
-      width: 38,
-      height: 38,
-      borderRadius: 12,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    resourceInfo: {
-      flex: 1,
-    },
-    resourceName: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: c.text,
-    },
-    resourceMeta: {
-      fontSize: 12,
-      color: c.textSecondary,
-      marginTop: 2,
-      textTransform: 'capitalize',
     },
     skeletonPage: {
       paddingTop: 70,

@@ -1,19 +1,34 @@
+/**
+ * @fileoverview Screen and section header components with subtle GSAP entrance polish.
+ */
+
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight, type LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GsapReveal } from '@/components/ui/animated';
 import { useAppColors, useStyles } from '@/hooks/use-app-colors';
 import { MaxContentWidth, type AppColors } from '@/constants/theme';
 
+/**
+ * Props for {@link ScreenHeader}.
+ */
 export interface ScreenHeaderProps {
+  /** Primary screen title. */
   title: string;
+  /** Optional secondary subtitle (e.g. active campus name). */
   subtitle?: string;
-  /** Optional icon shown in a tinted square before the title. */
+  /** Optional icon shown in a tinted badge before the title. */
   icon?: LucideIcon;
   /** Optional trailing element (e.g. a count badge or action button). */
   right?: React.ReactNode;
 }
 
-/** Page header for tab screens (they render without a navigation header). */
+/**
+ * Top page header for tab screens that render without a native navigation header.
+ *
+ * @param props - Title, optional subtitle, icon, and right accessory slot.
+ * @returns A safe-area-aware screen header with a subtle entrance animation.
+ */
 export function ScreenHeader({ title, subtitle, icon: Icon, right }: ScreenHeaderProps) {
   const c = useAppColors();
   const styles = useStyles(makeStyles);
@@ -21,7 +36,7 @@ export function ScreenHeader({ title, subtitle, icon: Icon, right }: ScreenHeade
 
   return (
     <View style={[styles.wrapper, { paddingTop: insets.top + 12 }]}>
-      <View style={styles.inner}>
+      <GsapReveal y={-8} scale={1} duration={0.34} style={styles.inner}>
         <View style={styles.textWrap}>
           <View style={styles.titleRow}>
             {Icon && (
@@ -38,19 +53,29 @@ export function ScreenHeader({ title, subtitle, icon: Icon, right }: ScreenHeade
           ) : null}
         </View>
         {right ? <View style={styles.right}>{right}</View> : null}
-      </View>
+      </GsapReveal>
     </View>
   );
 }
 
+/**
+ * Props for {@link SectionHeader}.
+ */
 export interface SectionHeaderProps {
+  /** Section heading label. */
   title: string;
-  /** Optional right-aligned link, e.g. "View all". */
+  /** Optional right-aligned link label, e.g. `"View all"`. */
   actionLabel?: string;
+  /** Callback invoked when the optional action link is pressed. */
   onAction?: () => void;
 }
 
-/** Small heading above a group of cards/rows. */
+/**
+ * Compact heading row placed above grouped cards or list sections.
+ *
+ * @param props - Heading title and optional trailing action link.
+ * @returns A horizontal section title bar.
+ */
 export function SectionHeader({ title, actionLabel, onAction }: SectionHeaderProps) {
   const c = useAppColors();
   const styles = useStyles(makeStyles);
@@ -98,9 +123,9 @@ const makeStyles = (c: AppColors) =>
       gap: 10,
     },
     iconWrap: {
-      width: 34,
-      height: 34,
-      borderRadius: 11,
+      width: 36,
+      height: 36,
+      borderRadius: 12,
       backgroundColor: c.brandSoft,
       alignItems: 'center',
       justifyContent: 'center',
@@ -114,7 +139,7 @@ const makeStyles = (c: AppColors) =>
     subtitle: {
       fontSize: 14,
       color: c.textSecondary,
-      marginTop: 3,
+      marginTop: 4,
     },
     right: {
       alignItems: 'flex-end',

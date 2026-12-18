@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Bottom tab navigator configuration for authenticated `(app)` routes.
+ */
+
+import { StyleSheet, View, type ColorValue } from 'react-native';
 import { Tabs } from 'expo-router';
 import {
   CalendarDays,
@@ -7,22 +12,40 @@ import {
   UserRound,
   type LucideIcon,
 } from 'lucide-react-native';
-import type { ColorValue } from 'react-native';
 import { useAppColors } from '@/hooks/use-app-colors';
+import { Radius, elevation } from '@/constants/theme';
 
 /**
- * The tab bar passes a `ColorValue` (which may be null or a packed number);
- * the icon only accepts a string / native color.
+ * Normalizes React Navigation's `ColorValue` into a string accepted by Lucide icons.
+ *
+ * @param color - Color value provided by the tab bar theme.
+ * @returns String hex/rgba color, or `undefined` when non-string.
  */
 const toIconColor = (color: ColorValue): string | undefined =>
   typeof color === 'string' ? color : undefined;
 
+/**
+ * Builds a tab bar icon renderer with a subtle active pill highlight behind the focused icon.
+ *
+ * @param Icon - Lucide icon component representing the tab.
+ * @returns A tab bar icon render callback compatible with `Tabs.Screen`.
+ */
 function tabIcon(Icon: LucideIcon) {
   return function TabBarIcon({ focused, color }: { focused: boolean; color: ColorValue }) {
-    return <Icon size={22} color={toIconColor(color)} strokeWidth={focused ? 2.4 : 1.9} />;
+    const c = useAppColors();
+    return (
+      <View style={[styles.iconPill, focused && { backgroundColor: c.brandSoft }]}>
+        <Icon size={20} color={toIconColor(color)} strokeWidth={focused ? 2.4 : 1.9} />
+      </View>
+    );
   };
 }
 
+/**
+ * Main authenticated five-tab navigation shell (`Dashboard`, `Resources`, `Bookings`, `Activity`, `Profile`).
+ *
+ * @returns The configured Expo Router `<Tabs />` navigator.
+ */
 export default function AppLayout() {
   const c = useAppColors();
 
@@ -37,6 +60,8 @@ export default function AppLayout() {
           backgroundColor: c.surface,
           borderTopColor: c.border,
           borderTopWidth: 1,
+          paddingTop: 4,
+          ...elevation(c, 'sm'),
         },
         tabBarLabelStyle: {
           fontSize: 11,
@@ -53,3 +78,13 @@ export default function AppLayout() {
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  iconPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});

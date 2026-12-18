@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Accessible text input with leading icon, password visibility toggle, and focus styling.
+ */
+
 import { useState } from 'react';
 import {
   Pressable,
@@ -11,11 +15,17 @@ import {
 } from 'react-native';
 import { AlertCircle, Eye, EyeOff, type LucideIcon } from 'lucide-react-native';
 import { useAppColors, useStyles } from '@/hooks/use-app-colors';
-import { Radius, type AppColors } from '@/constants/theme';
+import { Radius, elevation, type AppColors } from '@/constants/theme';
 
+/**
+ * Props for {@link Input}.
+ */
 export interface InputProps extends Omit<React.ComponentProps<typeof TextInput>, 'style'> {
+  /** Field label displayed above the input box. */
   label?: string;
+  /** Validation error message; switches the border to danger tint when present. */
   error?: string;
+  /** Helper caption rendered beneath the field when `error` is empty. */
   hint?: string;
   /** Leading icon inside the field. */
   icon?: LucideIcon;
@@ -27,6 +37,13 @@ export interface InputProps extends Omit<React.ComponentProps<typeof TextInput>,
   containerStyle?: StyleProp<ViewStyle>;
 }
 
+/**
+ * Themed form input supporting icons, focus highlights, error/hint messages,
+ * and automatic password reveal toggling.
+ *
+ * @param props - Input configuration and standard React Native `TextInput` props.
+ * @returns A labeled, accessible form field.
+ */
 export function Input({
   label,
   error,
@@ -132,6 +149,9 @@ const makeStyles = (c: AppColors) =>
     fieldFocused: {
       borderColor: c.brand,
       backgroundColor: c.surface,
+      ...elevation(c, 'sm'),
+      shadowColor: c.brand,
+      shadowOpacity: 0.14,
     },
     fieldError: {
       borderColor: c.danger,

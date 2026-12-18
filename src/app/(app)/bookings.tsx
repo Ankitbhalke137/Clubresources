@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Bookings management screen styled in Burgundy Wine & Warm Pearl with
+ * interactive Burgundy & Matte Black cards, status filters, and role-based actions.
+ */
+
 import { useMemo, useState } from 'react';
 import {
   Alert,
@@ -17,20 +22,23 @@ import {
   X,
 } from 'lucide-react-native';
 import { useAuth } from '@/contexts/AuthContext';
-import { api } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Chip } from '@/components/ui/chip';
-import { Skeleton } from '@/components/ui/skeleton';
-import { QueryError } from '@/components/ui/query-error';
 import { EmptyState } from '@/components/ui/empty-state';
+import { InteractiveCard } from '@/components/ui/interactive-card';
+import { QueryError } from '@/components/ui/query-error';
 import { ScreenHeader } from '@/components/ui/screen-header';
-import { formatShortDate, formatTimeRange } from '@/lib/meta';
+import { Skeleton } from '@/components/ui/skeleton';
+import { api } from '@/lib/api';
+import { bookingStatusMeta, formatShortDate, formatTimeRange } from '@/lib/meta';
 import { useAppColors, useStyles } from '@/hooks/use-app-colors';
-import { MaxContentWidth, Radius, type AppColors } from '@/constants/theme';
+import { MaxContentWidth, type AppColors } from '@/constants/theme';
 import type { Booking, BookingStatus } from '@/types';
 
+/**
+ * Filter chips displayed above the bookings list.
+ */
 const FILTERS: { value: 'all' | BookingStatus; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'pending', label: 'Pending' },
@@ -39,6 +47,10 @@ const FILTERS: { value: 'all' | BookingStatus; label: string }[] = [
   { value: 'cancelled', label: 'Cancelled' },
 ];
 
+/**
+ * Sort order keeping actionable `pending` items at the top, followed by `approved`,
+ * `rejected`, and `cancelled`.
+ */
 const STATUS_PRIORITY: Record<string, number> = {
   pending: 0,
   approved: 1,
@@ -46,12 +58,18 @@ const STATUS_PRIORITY: Record<string, number> = {
   cancelled: 3,
 };
 
+/**
+ * Bookings tab screen showing member reservations or lead/admin approval queues.
+ *
+ * @returns The rendered bookings screen.
+ */
 export default function BookingsScreen() {
   const { activeTenant, memberships } = useAuth();
   const queryClient = useQueryClient();
   const c = useAppColors();
   const styles = useStyles(makeStyles);
   const [statusFilter, setStatusFilter] = useState<'all' | BookingStatus>('all');
+  const [mutatingId, setMutatingId] = useState<string | null>(null);
   const tenantId = activeTenant?.id;
 
   const membership = memberships.find((m) => m.tenant_id === tenantId);
@@ -92,6 +110,9 @@ export default function BookingsScreen() {
     });
   }, [bookings, statusFilter]);
 
+  /**
+   * Invalidates bookings and activity caches so updates reflect across all tabs.
+   */
   const invalidateAfterMutation = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['bookings'] }),
@@ -99,6 +120,11 @@ export default function BookingsScreen() {
     ]);
   };
 
+  /**
+   * Prompts for confirmation before cancelling a reservation.
+   *
+   * @param id - Booking identifier to cancel.
+   */
   const handleCancel = (id: string) => {
     Alert.alert('Cancel booking', 'This will release the time slot. Continue?', [
       { text: 'Keep booking', style: 'cancel' },
@@ -106,23 +132,35 @@ export default function BookingsScreen() {
         text: 'Cancel booking',
         style: 'destructive',
         onPress: async () => {
+          setMutatingId(id);
           try {
             await api.delete(`/bookings/${id}`);
             await invalidateAfterMutation();
-          } catch (err: any) {
-            Alert.alert('Error', err.message || 'Cancel failed');
+          } catch (err: unknown) {
+            Alert.alert('Error', (err as Error)?.message || 'Cancel failed');
+          } finally {
+            setMutatingId(null);
           }
         },
       },
     ]);
   };
 
+  /**
+   * Approves or rejects a pending booking request (available to campus leads and admins).
+   *
+   * @param id - Booking identifier.
+   * @param status - Target review status (`'approved'` or `'rejected'`).
+   */
   const handleApproveReject = async (id: string, status: 'approved' | 'rejected') => {
+    setMutatingId(id);
     try {
       await api.patch(`/bookings/${id}`, { status });
       await invalidateAfterMutation();
-    } catch (err: any) {
-      Alert.alert('Error', err.message || `Failed to ${status} booking`);
+    } catch (err: unknown) {
+      Alert.alert('Error', (err as Error)?.message || `Failed to ${status} booking`);
+    } finally {
+      setMutatingId(null);
     }
   };
 
@@ -147,7 +185,7 @@ export default function BookingsScreen() {
         icon={CalendarDays}
         right={
           canManage ? (
-            <Badge variant="info" dot>
+            <Badge variant="info" dot pulse={false}>
               {membership?.role}
             </Badge>
           ) : undefined
@@ -186,7 +224,7 @@ export default function BookingsScreen() {
           {isLoading ? (
             <View style={styles.skeletonList}>
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} width="100%" height={128} />
+                <Skeleton key={i} width="100%" height={134} />
               ))}
             </View>
           ) : isError ? (
@@ -209,13 +247,15 @@ export default function BookingsScreen() {
             />
           ) : (
             <View style={styles.listContent}>
-              {filtered.map((item) => (
+              {filtered.map((item, idx) => (
                 <BookingCard
                   key={item.id}
+                  index={idx}
                   booking={item}
                   onCancel={handleCancel}
                   onApproveReject={handleApproveReject}
                   canManage={canManage}
+                  busy={mutatingId === item.id}
                 />
               ))}
             </View>
@@ -226,58 +266,77 @@ export default function BookingsScreen() {
   );
 }
 
+/**
+ * Interactive Burgundy Wine & Matte Black reservation card displaying time window,
+ * requester details, expandable audit drawer, and contextual approve/reject or cancel controls.
+ */
 function BookingCard({
   booking,
+  index,
   onCancel,
   onApproveReject,
   canManage,
+  busy,
 }: {
   booking: Booking;
+  index: number;
   onCancel: (id: string) => void;
   onApproveReject: (id: string, status: 'approved' | 'rejected') => void;
   canManage: boolean;
+  busy: boolean;
 }) {
   const c = useAppColors();
   const styles = useStyles(makeStyles);
-
-  const statusStyles: Record<string, { bg: string; text: string; dot: string; variant: 'success' | 'warning' | 'danger' | 'default' }> = {
-    pending: { bg: c.warningSoft, text: c.warningText, dot: c.warning, variant: 'warning' },
-    approved: { bg: c.successSoft, text: c.successText, dot: c.success, variant: 'success' },
-    rejected: { bg: c.dangerSoft, text: c.dangerText, dot: c.danger, variant: 'danger' },
-    cancelled: { bg: c.surfaceAlt, text: c.textSecondary, dot: c.textMuted, variant: 'default' },
-  };
-  const tone = statusStyles[booking.status] ?? statusStyles.pending;
+  const meta = bookingStatusMeta(booking.status, c);
   const canCancel = booking.status === 'pending' || booking.status === 'approved';
   const showApprove = canManage && booking.status === 'pending';
+  const isActiveState = booking.status === 'pending' || booking.status === 'approved';
 
   return (
-    <Card style={styles.card}>
+    <InteractiveCard
+      index={index}
+      variant={isActiveState ? 'burgundy' : 'obsidian'}
+      expandLabel="Reservation info"
+      expandedContent={
+        <View style={styles.drawerInfo}>
+          <Text style={styles.drawerLine}>
+            Status: <Text style={styles.drawerStrong}>{meta.label}</Text>
+          </Text>
+          <Text style={styles.drawerLine}>
+            Requested by: <Text style={styles.drawerStrong}>{booking.user_name ?? 'You'}</Text>
+          </Text>
+          <Text style={styles.drawerLine}>
+            Submitted: <Text style={styles.drawerStrong}>{formatShortDate(booking.created_at)}</Text>
+          </Text>
+        </View>
+      }
+    >
       <View style={styles.cardTop}>
         <View style={styles.cardTitleWrap}>
           <Text style={styles.resourceName} numberOfLines={1}>
             {booking.resource_name ?? 'Resource'}
           </Text>
           <View style={styles.timeRow}>
-            <Clock size={13} color={c.textSecondary} strokeWidth={2.2} />
+            <Clock size={13} color={c.cardDarkSubtext} strokeWidth={2.2} />
             <Text style={styles.timeText} numberOfLines={2}>
               {formatTimeRange(booking.start_time, booking.end_time)}
             </Text>
           </View>
         </View>
-        <Badge variant={tone.variant} dot>
+        <Badge variant={meta.variant} dot>
           {booking.status}
         </Badge>
       </View>
 
       <View style={styles.metaRow}>
         <View style={styles.metaItem}>
-          <UserRound size={13} color={c.textMuted} strokeWidth={2.2} />
+          <UserRound size={13} color={c.cardDarkSubtext} strokeWidth={2.2} />
           <Text style={styles.metaText} numberOfLines={1}>
             {booking.user_name ?? 'You'}
           </Text>
         </View>
         <View style={styles.metaItem}>
-          <CalendarDays size={13} color={c.textMuted} strokeWidth={2.2} />
+          <CalendarDays size={13} color={c.cardDarkSubtext} strokeWidth={2.2} />
           <Text style={styles.metaText}>Booked {formatShortDate(booking.created_at)}</Text>
         </View>
       </View>
@@ -289,6 +348,8 @@ function BookingCard({
             icon={Check}
             variant="success"
             size="sm"
+            loading={busy}
+            disabled={busy}
             onPress={() => onApproveReject(booking.id, 'approved')}
             style={styles.actionButton}
           />
@@ -297,21 +358,25 @@ function BookingCard({
             icon={X}
             variant="outline"
             size="sm"
+            disabled={busy}
             onPress={() => onApproveReject(booking.id, 'rejected')}
             style={styles.actionButton}
           />
         </View>
       ) : canCancel && !canManage ? (
-        <Button
-          label="Cancel booking"
-          icon={CalendarX2}
-          variant="ghost"
-          size="sm"
-          onPress={() => onCancel(booking.id)}
-          style={styles.cancelButton}
-        />
+        <View style={styles.cancelRow}>
+          <Button
+            label="Cancel booking"
+            icon={CalendarX2}
+            variant="danger"
+            size="sm"
+            loading={busy}
+            disabled={busy}
+            onPress={() => onCancel(booking.id)}
+          />
+        </View>
       ) : null}
-    </Card>
+    </InteractiveCard>
   );
 }
 
@@ -341,10 +406,7 @@ const makeStyles = (c: AppColors) =>
     },
     listContent: {
       paddingHorizontal: 20,
-      gap: 12,
-    },
-    card: {
-      borderRadius: Radius.lg,
+      gap: 14,
     },
     cardTop: {
       flexDirection: 'row',
@@ -356,8 +418,8 @@ const makeStyles = (c: AppColors) =>
     },
     resourceName: {
       fontSize: 16,
-      fontWeight: '700',
-      color: c.text,
+      fontWeight: '800',
+      color: c.cardDarkText,
       letterSpacing: -0.2,
     },
     timeRow: {
@@ -369,7 +431,7 @@ const makeStyles = (c: AppColors) =>
     timeText: {
       flex: 1,
       fontSize: 13,
-      color: c.textBody,
+      color: c.cardDarkSubtext,
       fontWeight: '500',
     },
     metaRow: {
@@ -389,7 +451,7 @@ const makeStyles = (c: AppColors) =>
     },
     metaText: {
       fontSize: 12,
-      color: c.textMuted,
+      color: c.cardDarkSubtext,
       fontWeight: '600',
     },
     actionRow: {
@@ -400,9 +462,19 @@ const makeStyles = (c: AppColors) =>
     actionButton: {
       flex: 1,
     },
-    cancelButton: {
-      marginTop: 12,
+    cancelRow: {
+      marginTop: 14,
       alignSelf: 'flex-start',
-      paddingHorizontal: 0,
+    },
+    drawerInfo: {
+      gap: 4,
+    },
+    drawerLine: {
+      fontSize: 12,
+      color: c.cardDarkSubtext,
+    },
+    drawerStrong: {
+      fontWeight: '700',
+      color: c.cardDarkText,
     },
   });

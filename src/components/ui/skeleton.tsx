@@ -1,58 +1,69 @@
-import { useEffect, useState } from 'react';
-import {
-  Animated,
-  Easing,
-  StyleSheet,
-  type DimensionValue,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
-import { useStyles } from '@/hooks/use-app-colors';
-import type { AppColors } from '@/constants/theme';
+/**
+ * @fileoverview Animated skeleton placeholder component for loading states.
+ *
+ * Uses {@link useGsapPulse} so shimmer/pulse animations run via GSAP on Web
+ * and on the native UI thread via Reanimated on iOS and Android.
+ */
 
+import { StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { Platform } from 'react-native';
+import { useGsapPulse } from '@/hooks/use-gsap';
+import { useStyles } from '@/hooks/use-app-colors';
+import { Radius, type AppColors } from '@/constants/theme';
+
+const IS_WEB = Platform.OS === 'web';
+
+/**
+ * Props for {@link Skeleton}.
+ */
 export interface SkeletonProps {
+  /** Width of the placeholder block (pixels or percentage). Defaults to `'100%'`. */
   width?: DimensionValue;
+  /** Height of the placeholder block. Defaults to `16`. */
   height?: DimensionValue;
+  /** Corner radius override. Defaults to `Radius.md` (`14`). */
+  radius?: number;
+  /** Additional style overrides. */
   style?: StyleProp<ViewStyle>;
-  /** Disable the pulse animation (e.g. on screens where it distracts). */
+  /** Disable the pulse animation (e.g. on static preview surfaces). */
   static?: boolean;
 }
 
-/** A softly pulsing placeholder block used while data loads. */
-export function Skeleton({ width = '100%', height = 16, style, static: isStatic = false }: SkeletonProps) {
+/**
+ * A softly pulsing placeholder block displayed while asynchronous data loads.
+ *
+ * @param props - Dimensions, radius, and animation toggle.
+ * @returns An animated placeholder surface.
+ */
+export function Skeleton({
+  width = '100%',
+  height = 16,
+  radius = Radius.md,
+  style,
+  static: isStatic = false,
+}: SkeletonProps) {
   const styles = useStyles(makeStyles);
-  const [opacity] = useState(() => new Animated.Value(0.55));
+  const { ref, animatedStyle } = useGsapPulse({
+    minOpacity: 0.48,
+    maxOpacity: 0.96,
+    duration: 0.85,
+    enabled: !isStatic,
+  });
 
-  useEffect(() => {
-    if (isStatic) return;
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 750,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity, {
-          toValue: 0.55,
-          duration: 750,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [isStatic, opacity]);
+  const baseStyle = [styles.skeleton, { width, height, borderRadius: radius }, style];
 
-  return <Animated.View style={[styles.skeleton, { width, height, opacity }, style]} />;
+  if (IS_WEB) {
+    return <View ref={ref} style={baseStyle} />;
+  }
+
+  return <Animated.View style={[baseStyle, animatedStyle]} />;
 }
 
 const makeStyles = (c: AppColors) =>
   StyleSheet.create({
     skeleton: {
       backgroundColor: c.skeleton,
-      borderRadius: 8,
       overflow: 'hidden',
     },
   });

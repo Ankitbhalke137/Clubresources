@@ -1,3 +1,8 @@
+/**
+ * @fileoverview HTTP API client, secure token persistence, 401 session expiration hook,
+ * and offline-capable demo-mode mock router.
+ */
+
 import * as SecureStore from 'expo-secure-store';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3001';
@@ -5,25 +10,39 @@ const TOKEN_KEY = 'campus_token';
 const DEMO_MODE_KEY = 'campus_demo_mode';
 
 /**
- * Demo mode lets you run the full app without a backend.
- * Set EXPO_PUBLIC_DEMO_MODE=true, or call setDemoMode(true).
+ * Demo mode lets the app run end-to-end without a live backend server.
+ * Enable via `EXPO_PUBLIC_DEMO_MODE=true` or imperatively with {@link setDemoMode}.
  */
 const envDemoMode = process.env.EXPO_PUBLIC_DEMO_MODE === 'true';
 let demoMode = envDemoMode;
 
+/**
+ * Returns whether the API transport is currently serving in-memory demo mock responses.
+ *
+ * @returns `true` if demo mode is active.
+ */
 export function isDemoMode(): boolean {
   return demoMode;
 }
 
+/**
+ * Toggles demo mode at runtime and persists the preference in `expo-secure-store`.
+ *
+ * @param value - `true` to enable mock responses, `false` to target `API_URL`.
+ */
 export async function setDemoMode(value: boolean): Promise<void> {
   demoMode = value;
   try {
     await SecureStore.setItemAsync(DEMO_MODE_KEY, value ? '1' : '0');
   } catch {
-    // ignore
+    // Ignore SecureStore write errors on unsupported environments.
   }
 }
 
+/**
+ * Restores the persisted demo-mode preference from `expo-secure-store`,
+ * falling back to `EXPO_PUBLIC_DEMO_MODE` if unset.
+ */
 export async function loadDemoMode(): Promise<void> {
   try {
     const v = await SecureStore.getItemAsync(DEMO_MODE_KEY);
@@ -135,7 +154,7 @@ const MOCK_RESOURCES: Record<string, any[]> = {
   t_3: [],
 };
 
-let MOCK_BOOKINGS: any[] = [
+const MOCK_BOOKINGS: any[] = [
   {
     id: 'b_1',
     resource_id: 'r_1',
@@ -152,7 +171,7 @@ let MOCK_BOOKINGS: any[] = [
   },
 ];
 
-let MOCK_ACTIVITY: any[] = [
+const MOCK_ACTIVITY: any[] = [
   {
     id: 'a_1',
     tenant_id: 't_1',
@@ -167,17 +186,30 @@ let MOCK_ACTIVITY: any[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// Transport
+// Secure token storage
 // ---------------------------------------------------------------------------
 
+/**
+ * Reads the persisted JWT bearer token from secure storage.
+ *
+ * @returns The stored JWT string, or `null` if unauthenticated.
+ */
 export async function getToken(): Promise<string | null> {
   return await SecureStore.getItemAsync(TOKEN_KEY);
 }
 
+/**
+ * Writes the JWT bearer token to secure storage.
+ *
+ * @param token - JWT string returned by login or registration.
+ */
 export async function setToken(token: string): Promise<void> {
   await SecureStore.setItemAsync(TOKEN_KEY, token);
 }
 
+/**
+ * Removes the stored JWT bearer token during sign-out or 401 invalidation.
+ */
 export async function removeToken(): Promise<void> {
   await SecureStore.deleteItemAsync(TOKEN_KEY);
 }
@@ -189,18 +221,36 @@ export async function removeToken(): Promise<void> {
 let unauthorizedHandler: (() => void) | null = null;
 
 /**
- * Register a callback invoked when the API rejects the current session (401).
- * Auth paths (/auth/*) never trigger it. Pass null to unregister.
+ * Registers a callback invoked whenever a non-auth API call returns HTTP 401.
+ *
+ * @remarks
+ * Paths starting with `/auth/` never trigger this callback so invalid login
+ * credentials surface as form errors instead of triggering a logout loop.
+ *
+ * @param handler - Callback to invoke on session expiration, or `null` to unregister.
  */
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
+/**
+ * Invokes the registered 401 handler unless the failing request targeted `/auth/*`.
+ *
+ * @param path - Request path relative to `API_URL`.
+ */
 function notifyUnauthorized(path: string): void {
   if (path.startsWith('/auth/')) return;
   unauthorizedHandler?.();
 }
 
+/**
+ * Core HTTP transport handling auth headers, 15s timeouts, JSON error extraction,
+ * and demo-mode interception.
+ *
+ * @param input - Endpoint path starting with `/` (e.g. `'/bookings?tenant_id=...'`).
+ * @param init - Standard `fetch` request options.
+ * @returns Parsed JSON response body, or `null` for `204 No Content`.
+ */
 async function request(input: string, init?: RequestInit) {
   if (demoMode) {
     try {
@@ -227,14 +277,27 @@ async function request(input: string, init?: RequestInit) {
     if ((err as Error)?.name === 'AbortError') {
       throw Object.assign(new Error('Request timed out — is the server running?'), { status: 408 });
     }
-    throw err;
+    // Surface the target URL so unreachable-backend failures are diagnosable.
+    throw Object.assign(
+      new Error(`Cannot reach ${API_URL}${input} — ${(err as Error)?.message ?? 'network error'}`),
+      { status: 0 }
+    );
   } finally {
     clearTimeout(timeout);
   }
 
   if (res.status === 401) {
     notifyUnauthorized(input);
-    const err = new Error('Session expired') as Error & { status: 401 };
+    // Prefer the server's message (e.g. "Invalid credentials") over a generic
+    // "Session expired", which is misleading on the login form.
+    let message = 'Session expired';
+    try {
+      const body = await res.json();
+      if (body?.error) message = body.error;
+    } catch {
+      // Ignore parse failure — keep the generic message.
+    }
+    const err = new Error(message) as Error & { status: 401 };
     err.status = 401;
     throw err;
   }
@@ -244,7 +307,7 @@ async function request(input: string, init?: RequestInit) {
       const body = await res.json();
       message = body.error || message;
     } catch {
-      // ignore
+      // Ignore non-JSON error payloads.
     }
     const err = new Error(message) as Error & { status: number };
     err.status = res.status;
@@ -258,8 +321,15 @@ async function request(input: string, init?: RequestInit) {
 // Mock handlers
 // ---------------------------------------------------------------------------
 
+/**
+ * In-memory REST router backing demo mode with simulated 400ms latency.
+ *
+ * @param path - Endpoint path and optional query string.
+ * @param init - Request method and JSON body.
+ * @returns Simulated JSON payload matching the production API contract.
+ */
 async function handleMock(path: string, init?: RequestInit) {
-  // Simulate network latency
+  // Simulate realistic network latency so loading skeletons remain testable in demo mode.
   await new Promise((r) => setTimeout(r, 400));
 
   const method = (init?.method || 'GET').toUpperCase();
@@ -397,13 +467,21 @@ async function handleMock(path: string, init?: RequestInit) {
   throw Object.assign(new Error('Not implemented in demo mode'), { status: 501 });
 }
 
+/**
+ * Convenience REST verb wrappers around {@link request}.
+ */
 export const api = {
+  /** Issues an HTTP GET request. */
   get: (path: string) => request(path),
+  /** Issues an HTTP POST request with a JSON-serialized body. */
   post: (path: string, body?: unknown) =>
     request(path, { method: 'POST', body: JSON.stringify(body) }),
+  /** Issues an HTTP PUT request with a JSON-serialized body. */
   put: (path: string, body?: unknown) =>
     request(path, { method: 'PUT', body: JSON.stringify(body) }),
+  /** Issues an HTTP PATCH request with a JSON-serialized body. */
   patch: (path: string, body?: unknown) =>
     request(path, { method: 'PATCH', body: JSON.stringify(body) }),
+  /** Issues an HTTP DELETE request. */
   delete: (path: string) => request(path, { method: 'DELETE' }),
 };

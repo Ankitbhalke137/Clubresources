@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Expo push notification configuration, permission prompts, and token registration.
+ */
+
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
@@ -5,6 +9,7 @@ import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { api } from './api';
 
+// Configure foreground notification behavior so banners and sounds still surface while open.
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
@@ -15,9 +20,11 @@ Notifications.setNotificationHandler({
 });
 
 /**
- * Asks for notification permission and registers the device's Expo push token
- * with our API. Returns null when running on a simulator, when permission is
- * denied, or when push credentials are not configured yet.
+ * Requests notification permissions on physical devices, configures the Android default
+ * channel, obtains the Expo push token, and registers it with `/push/register`.
+ *
+ * @returns The registered Expo push token string, or `null` when running on a simulator,
+ * denied permission, or missing EAS/push credentials.
  */
 export async function registerForPushNotificationsAsync(): Promise<string | null> {
   if (!Device.isDevice) return null;

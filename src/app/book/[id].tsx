@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Resource booking screen styled in Burgundy Wine & Warm Pearl with
+ * an InteractiveCard resource header, GSAP picker motion, and duration presets.
+ */
+
 import { useMemo, useState } from 'react';
 import {
   Alert,
@@ -10,13 +15,14 @@ import {
   View,
 } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { addMinutes, differenceInMinutes, format } from 'date-fns';
 import {
   ArrowLeft,
   Building2,
   CalendarPlus,
+  ChevronDown,
   Clock,
   Info,
   SearchX,
@@ -26,28 +32,42 @@ import {
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/contexts/AuthContext';
-import { api } from '@/lib/api';
+import { GsapPressable, GsapReveal, GsapRotate } from '@/components/ui/animated';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Chip } from '@/components/ui/chip';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Skeleton } from '@/components/ui/skeleton';
+import { InteractiveCard } from '@/components/ui/interactive-card';
 import { QueryError } from '@/components/ui/query-error';
+import { Skeleton } from '@/components/ui/skeleton';
+import { api } from '@/lib/api';
 import { resourceMeta } from '@/lib/meta';
 import { useAppColors, useStyles } from '@/hooks/use-app-colors';
-import { MaxContentWidth, Radius, type AppColors } from '@/constants/theme';
+import { MaxContentWidth, Radius, elevation, type AppColors } from '@/constants/theme';
 import type { Resource } from '@/types';
 
-/** Next 15-minute mark from now — a sane default booking start. */
+/**
+ * Computes the next 15-minute boundary from the current wall clock time
+ * so newly opened booking forms start on a clean interval.
+ *
+ * @returns A `Date` rounded up to the next quarter-hour mark.
+ */
 function defaultStart(): Date {
   const d = new Date();
   d.setMinutes(Math.ceil((d.getMinutes() + 1) / 15) * 15, 0, 0);
   return d;
 }
 
-const DURATIONS = [30, 60, 120, 180];
+/**
+ * Quick-select reservation duration presets in minutes.
+ */
+const DURATIONS = [30, 60, 120, 180] as const;
 
+/**
+ * Detail and reservation screen for `/book/[id]`.
+ *
+ * @returns The rendered resource booking screen.
+ */
 export default function BookResourceScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user, activeTenant } = useAuth();
@@ -86,6 +106,9 @@ export default function BookResourceScreen() {
         ? `${Math.floor(durationMinutes / 60)}h${durationMinutes % 60 ? ` ${durationMinutes % 60}m` : ''}`
         : `${durationMinutes}m`;
 
+  /**
+   * Navigates back to the previous stack entry or falls back to the Resources tab.
+   */
   const goBack = () => {
     if (router.canGoBack()) router.back();
     else router.navigate('/resources');
@@ -146,6 +169,9 @@ export default function BookResourceScreen() {
   const meta = resourceMeta(resource.type, c);
   const TypeIcon = meta.icon;
 
+  /**
+   * Synchronizes the native date/time picker selection and keeps `end` strictly after `start`.
+   */
   const handlePickerChange = (event: DateTimePickerEvent, selected?: Date) => {
     if (Platform.OS === 'android') setPicker(null);
     if (event.type === 'dismissed' || !selected) return;
@@ -158,13 +184,21 @@ export default function BookResourceScreen() {
     }
   };
 
+  /**
+   * Sets `end` relative to `start` using a quick duration preset chip.
+   *
+   * @param minutes - Duration offset in minutes.
+   */
   const applyDuration = (minutes: number) => {
     setEnd(addMinutes(start, minutes));
     setError('');
   };
 
-  const handleBook = async (e?: any) => {
-    e?.preventDefault();
+  /**
+   * Validates the chosen window and submits the reservation to `POST /bookings`.
+   */
+  const handleBook = async (e?: unknown) => {
+    (e as { preventDefault?: () => void } | undefined)?.preventDefault?.();
     setError('');
     if (start.getTime() < Date.now()) {
       setError('Start time must be in the future.');
@@ -188,8 +222,8 @@ export default function BookResourceScreen() {
       Alert.alert('Booked!', 'Your booking request has been submitted.', [
         { text: 'OK', onPress: () => router.navigate('/bookings') },
       ]);
-    } catch (err: any) {
-      setError(err.message || 'Booking failed');
+    } catch (err: unknown) {
+      setError((err as Error)?.message || 'Booking failed');
     } finally {
       setLoading(false);
     }
@@ -204,14 +238,14 @@ export default function BookResourceScreen() {
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.page}>
-          <Card style={styles.resourceCard}>
+          <InteractiveCard index={0} variant="burgundy" style={styles.resourceCard}>
             <View style={styles.resourceHeader}>
               <View style={[styles.typeIcon, { backgroundColor: meta.soft }]}>
                 <TypeIcon size={26} color={meta.color} strokeWidth={2} />
               </View>
               <View style={styles.resourceTitleWrap}>
                 <Text style={styles.name}>{resource.name}</Text>
-                <Text style={[styles.typeLabel, { color: meta.color }]}>{meta.label}</Text>
+                <Text style={styles.typeLabel}>{meta.label}</Text>
               </View>
               <Badge variant={resource.is_active ? 'success' : 'default'} dot>
                 {resource.is_active ? 'Available' : 'Inactive'}
@@ -222,54 +256,56 @@ export default function BookResourceScreen() {
 
             <View style={styles.metaGrid}>
               <View style={styles.metaCell}>
-                <Users size={15} color={c.textSecondary} strokeWidth={2.2} />
+                <Users size={15} color={c.cardDarkSubtext} strokeWidth={2.2} />
                 <Text style={styles.metaLabel}>Capacity</Text>
                 <Text style={styles.metaValue}>{resource.capacity ?? '—'}</Text>
               </View>
               <View style={styles.metaDivider} />
               <View style={styles.metaCell}>
-                <Building2 size={15} color={c.textSecondary} strokeWidth={2.2} />
+                <Building2 size={15} color={c.cardDarkSubtext} strokeWidth={2.2} />
                 <Text style={styles.metaLabel}>Campus</Text>
                 <Text style={styles.metaValue} numberOfLines={1}>
                   {activeTenant.name}
                 </Text>
               </View>
             </View>
-          </Card>
+          </InteractiveCard>
 
-          <Text style={styles.sectionLabel}>When do you need it?</Text>
+          <GsapReveal index={1} y={14}>
+            <Text style={styles.sectionLabel}>When do you need it?</Text>
 
-          <TimeField
-            label="Starts"
-            icon={CalendarPlus}
-            date={start}
-            active={picker === 'start'}
-            onPress={() => setPicker(picker === 'start' ? null : 'start')}
-          />
-          <TimeField
-            label="Ends"
-            icon={Clock}
-            date={end}
-            active={picker === 'end'}
-            onPress={() => setPicker(picker === 'end' ? null : 'end')}
-          />
+            <TimeField
+              label="Starts"
+              icon={CalendarPlus}
+              date={start}
+              active={picker === 'start'}
+              onPress={() => setPicker(picker === 'start' ? null : 'start')}
+            />
+            <TimeField
+              label="Ends"
+              icon={Clock}
+              date={end}
+              active={picker === 'end'}
+              onPress={() => setPicker(picker === 'end' ? null : 'end')}
+            />
 
-          <View style={styles.durationRow}>
-            <Text style={styles.durationHint}>Duration</Text>
-            <View style={styles.durationChips}>
-              {DURATIONS.map((minutes) => (
-                <Chip
-                  key={minutes}
-                  label={minutes >= 60 ? `${minutes / 60}h` : `${minutes}m`}
-                  active={durationMinutes === minutes}
-                  onPress={() => applyDuration(minutes)}
-                />
-              ))}
+            <View style={styles.durationRow}>
+              <Text style={styles.durationHint}>Duration</Text>
+              <View style={styles.durationChips}>
+                {DURATIONS.map((minutes) => (
+                  <Chip
+                    key={minutes}
+                    label={minutes >= 60 ? `${minutes / 60}h` : `${minutes}m`}
+                    active={durationMinutes === minutes}
+                    onPress={() => applyDuration(minutes)}
+                  />
+                ))}
+              </View>
             </View>
-          </View>
+          </GsapReveal>
 
           {picker && (
-            <View style={styles.pickerWrap}>
+            <GsapReveal y={-6} scale={0.98} duration={0.24} style={styles.pickerWrap}>
               <DateTimePicker
                 value={picker === 'start' ? start : end}
                 mode="datetime"
@@ -286,44 +322,53 @@ export default function BookResourceScreen() {
                   <Text style={styles.pickerDoneText}>Done</Text>
                 </Pressable>
               )}
-            </View>
+            </GsapReveal>
           )}
 
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Total</Text>
-            <Text style={styles.summaryValue}>{durationLabel}</Text>
-          </View>
-
-          {error ? (
-            <View style={styles.errorRow}>
-              <TriangleAlert size={16} color={c.danger} strokeWidth={2.2} />
-              <Text style={styles.errorText}>{error}</Text>
+          <GsapReveal index={2} y={14}>
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Total duration</Text>
+              <View style={styles.summaryBadge}>
+                <Text style={styles.summaryValue}>{durationLabel}</Text>
+              </View>
             </View>
-          ) : null}
 
-          <Button
-            label="Request booking"
-            icon={CalendarPlus}
-            size="lg"
-            onPress={handleBook}
-            loading={loading}
-            disabled={loading}
-            fullWidth
-          />
+            {error ? (
+              <GsapReveal y={6} scale={0.98} duration={0.22}>
+                <View style={styles.errorRow}>
+                  <TriangleAlert size={16} color={c.danger} strokeWidth={2.2} />
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              </GsapReveal>
+            ) : null}
 
-          <View style={styles.note}>
-            <Info size={15} color={c.textMuted} strokeWidth={2.2} />
-            <Text style={styles.noteText}>
-              Members: your request stays pending until a lead or admin approves it. Leads and
-              admins: bookings are approved instantly.
-            </Text>
-          </View>
+            <Button
+              label="Request booking"
+              icon={CalendarPlus}
+              size="lg"
+              onPress={handleBook}
+              loading={loading}
+              disabled={loading}
+              fullWidth
+            />
+
+            <View style={styles.note}>
+              <Info size={15} color={c.textMuted} strokeWidth={2.2} />
+              <Text style={styles.noteText}>
+                Members: your request stays pending until a lead or admin approves it. Leads and
+                admins: bookings are approved instantly.
+              </Text>
+            </View>
+          </GsapReveal>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
+/**
+ * Custom back-navigation header bar for the booking detail route.
+ */
 function TopBar({
   onBack,
   title,
@@ -337,21 +382,26 @@ function TopBar({
   const styles = useStyles(makeStyles);
   return (
     <View style={[styles.topBar, { paddingTop: topInset + 8 }]}>
-      <Pressable
+      <GsapPressable
         onPress={onBack}
+        pressedScale={0.92}
+        hoverScale={1.04}
         hitSlop={10}
         accessibilityRole="button"
         accessibilityLabel="Go back"
-        style={({ pressed }) => [styles.backButton, pressed && styles.backButtonPressed]}
+        style={styles.backButton}
       >
         <ArrowLeft size={20} color={c.text} strokeWidth={2.3} />
-      </Pressable>
+      </GsapPressable>
       <Text style={styles.topBarTitle}>{title}</Text>
-      <View style={styles.backButton} />
+      <View style={styles.backButtonPlaceholder} />
     </View>
   );
 }
 
+/**
+ * Interactive timestamp selector button displaying the formatted date/time and rotating chevron.
+ */
 function TimeField({
   label,
   icon: Icon,
@@ -368,11 +418,13 @@ function TimeField({
   const c = useAppColors();
   const styles = useStyles(makeStyles);
   return (
-    <Pressable
+    <GsapPressable
       onPress={onPress}
+      pressedScale={0.985}
+      hoverScale={1.008}
       accessibilityRole="button"
       accessibilityLabel={`${label}: ${format(date, 'EEEE, MMMM d, h:mm a')}`}
-      style={({ pressed }) => [styles.timeField, active && styles.timeFieldActive, pressed && styles.timeFieldPressed]}
+      style={[styles.timeField, active && styles.timeFieldActive]}
     >
       <View style={[styles.timeIcon, active && styles.timeIconActive]}>
         <Icon size={17} color={active ? c.brand : c.textSecondary} strokeWidth={2.2} />
@@ -381,8 +433,10 @@ function TimeField({
         <Text style={styles.timeLabel}>{label}</Text>
         <Text style={styles.timeValue}>{format(date, 'EEE, MMM d · h:mm a')}</Text>
       </View>
-      <View style={[styles.timeChevron, active && styles.timeChevronActive]} />
-    </Pressable>
+      <GsapRotate active={active}>
+        <ChevronDown size={18} color={active ? c.brand : c.textMuted} strokeWidth={2.2} />
+      </GsapRotate>
+    </GsapPressable>
   );
 }
 
@@ -409,9 +463,11 @@ const makeStyles = (c: AppColors) =>
       backgroundColor: c.surface,
       borderWidth: 1,
       borderColor: c.border,
+      ...elevation(c, 'sm'),
     },
-    backButtonPressed: {
-      opacity: 0.7,
+    backButtonPlaceholder: {
+      width: 38,
+      height: 38,
     },
     topBarTitle: {
       fontSize: 16,
@@ -450,18 +506,19 @@ const makeStyles = (c: AppColors) =>
     name: {
       fontSize: 18,
       fontWeight: '800',
-      color: c.text,
+      color: c.cardDarkText,
       letterSpacing: -0.3,
     },
     typeLabel: {
       fontSize: 12,
       fontWeight: '700',
+      color: c.cardDarkSubtext,
       marginTop: 2,
       textTransform: 'capitalize',
     },
     desc: {
       fontSize: 14,
-      color: c.textBody,
+      color: c.cardDarkSubtext,
       lineHeight: 20,
       marginTop: 14,
     },
@@ -486,7 +543,7 @@ const makeStyles = (c: AppColors) =>
     metaLabel: {
       fontSize: 10,
       fontWeight: '700',
-      color: c.textMuted,
+      color: c.cardDarkSubtext,
       textTransform: 'uppercase',
       letterSpacing: 0.6,
       marginTop: 3,
@@ -494,7 +551,7 @@ const makeStyles = (c: AppColors) =>
     metaValue: {
       fontSize: 14,
       fontWeight: '700',
-      color: c.text,
+      color: c.cardDarkText,
     },
     sectionLabel: {
       fontSize: 12,
@@ -516,12 +573,10 @@ const makeStyles = (c: AppColors) =>
       paddingHorizontal: 14,
       paddingVertical: 12,
       marginBottom: 10,
+      ...elevation(c, 'sm'),
     },
     timeFieldActive: {
       borderColor: c.brand,
-    },
-    timeFieldPressed: {
-      opacity: 0.85,
     },
     timeIcon: {
       width: 38,
@@ -550,20 +605,6 @@ const makeStyles = (c: AppColors) =>
       color: c.text,
       marginTop: 2,
     },
-    timeChevron: {
-      width: 8,
-      height: 8,
-      borderRightWidth: 2,
-      borderBottomWidth: 2,
-      borderColor: c.textMuted,
-      transform: [{ rotate: '45deg' }],
-      marginRight: 4,
-    },
-    timeChevronActive: {
-      borderColor: c.brand,
-      transform: [{ rotate: '225deg' }],
-      marginBottom: 4,
-    },
     durationRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -577,6 +618,7 @@ const makeStyles = (c: AppColors) =>
     },
     durationChips: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       gap: 6,
     },
     pickerWrap: {
@@ -612,10 +654,16 @@ const makeStyles = (c: AppColors) =>
       fontWeight: '700',
       color: c.textSecondary,
     },
+    summaryBadge: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: Radius.pill,
+      backgroundColor: c.brandSoft,
+    },
     summaryValue: {
-      fontSize: 15,
+      fontSize: 14,
       fontWeight: '800',
-      color: c.text,
+      color: c.brandText,
     },
     errorRow: {
       flexDirection: 'row',

@@ -1,3 +1,8 @@
+/**
+ * @fileoverview Resource catalog screen styled in Burgundy Wine & Warm Pearl with
+ * interactive Burgundy & Matte Black animated resource cards.
+ */
+
 import { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -18,19 +23,24 @@ import {
   X,
 } from 'lucide-react-native';
 import { useAuth } from '@/contexts/AuthContext';
-import { api } from '@/lib/api';
-import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
-import { Skeleton } from '@/components/ui/skeleton';
-import { QueryError } from '@/components/ui/query-error';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Input } from '@/components/ui/input';
+import { InteractiveCard } from '@/components/ui/interactive-card';
+import { QueryError } from '@/components/ui/query-error';
 import { ScreenHeader } from '@/components/ui/screen-header';
+import { Skeleton } from '@/components/ui/skeleton';
+import { api } from '@/lib/api';
 import { resourceMeta } from '@/lib/meta';
 import { useAppColors, useStyles } from '@/hooks/use-app-colors';
-import { MaxContentWidth, Radius, elevation, type AppColors } from '@/constants/theme';
+import { MaxContentWidth, type AppColors } from '@/constants/theme';
 import type { Resource } from '@/types';
 
+/**
+ * Available resource type filter options rendered as horizontal pills.
+ */
 const TYPE_FILTERS = [
   { value: 'all', label: 'All' },
   { value: 'room', label: 'Rooms' },
@@ -38,6 +48,11 @@ const TYPE_FILTERS = [
   { value: 'event_space', label: 'Spaces' },
 ] as const;
 
+/**
+ * Browseable directory of rooms, kits, and event spaces belonging to the active campus.
+ *
+ * @returns The rendered resources tab screen.
+ */
 export default function ResourcesScreen() {
   const { activeTenant } = useAuth();
   const [query, setQuery] = useState('');
@@ -95,7 +110,7 @@ export default function ResourcesScreen() {
         title="Resources"
         subtitle={activeTenant?.name}
         icon={Building2}
-        right={<Badge variant="campus">{resources.length} total</Badge>}
+        right={<Badge variant="campus">{filtered.length} shown</Badge>}
       />
 
       <ScrollView
@@ -141,7 +156,7 @@ export default function ResourcesScreen() {
           {isLoading ? (
             <View style={styles.skeletonList}>
               {[0, 1, 2, 3].map((i) => (
-                <Skeleton key={i} width="100%" height={132} />
+                <Skeleton key={i} width="100%" height={140} />
               ))}
             </View>
           ) : isError ? (
@@ -158,8 +173,8 @@ export default function ResourcesScreen() {
             />
           ) : (
             <View style={styles.listContent}>
-              {filtered.map((item) => (
-                <ResourceCard key={item.id} resource={item} />
+              {filtered.map((item, idx) => (
+                <ResourceCard key={item.id} index={idx} resource={item} />
               ))}
             </View>
           )}
@@ -169,19 +184,40 @@ export default function ResourcesScreen() {
   );
 }
 
-function ResourceCard({ resource }: { resource: Resource }) {
+/**
+ * Interactive Burgundy Wine & Matte Black card for a bookable resource, complete with
+ * expandable details drawer and direct reservation CTA.
+ */
+function ResourceCard({ resource, index }: { resource: Resource; index: number }) {
   const router = useRouter();
   const c = useAppColors();
   const styles = useStyles(makeStyles);
   const meta = resourceMeta(resource.type, c);
   const Icon = meta.icon;
+  const openBooking = () => router.push(`/book/${resource.id}`);
 
   return (
-    <Pressable
-      onPress={() => router.push(`/book/${resource.id}`)}
-      accessibilityRole="button"
+    <InteractiveCard
+      index={index}
+      variant="burgundy"
+      expandLabel="Amenities & booking"
       accessibilityLabel={`Book ${resource.name}`}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+      expandedContent={
+        <View style={styles.drawerContent}>
+          {resource.description ? (
+            <Text style={styles.drawerDesc}>{resource.description}</Text>
+          ) : (
+            <Text style={styles.drawerDesc}>Standard campus reservation guidelines apply.</Text>
+          )}
+          <Button
+            label="Book now"
+            trailingIcon={ArrowRight}
+            size="sm"
+            onPress={openBooking}
+            fullWidth
+          />
+        </View>
+      }
     >
       <View style={styles.cardTop}>
         <View style={[styles.typeIcon, { backgroundColor: meta.soft }]}>
@@ -191,7 +227,7 @@ function ResourceCard({ resource }: { resource: Resource }) {
           <Text style={styles.name} numberOfLines={1}>
             {resource.name}
           </Text>
-          <Text style={[styles.typeLabel, { color: meta.color }]}>{meta.label}</Text>
+          <Text style={styles.typeLabel}>{meta.label}</Text>
         </View>
         <Badge variant={resource.is_active ? 'success' : 'default'} dot>
           {resource.is_active ? 'Available' : 'Inactive'}
@@ -206,17 +242,14 @@ function ResourceCard({ resource }: { resource: Resource }) {
 
       <View style={styles.cardFooter}>
         <View style={styles.capacity}>
-          <Users size={14} color={c.textSecondary} strokeWidth={2.2} />
+          <Users size={14} color={c.cardDarkSubtext} strokeWidth={2.2} />
           <Text style={styles.capacityText}>
             {resource.capacity ? `Capacity ${resource.capacity}` : 'Capacity —'}
           </Text>
         </View>
-        <View style={styles.bookLink}>
-          <Text style={styles.bookText}>Book</Text>
-          <ArrowRight size={15} color={c.brand} strokeWidth={2.6} />
-        </View>
+        <Button label="Book" trailingIcon={ArrowRight} size="sm" onPress={openBooking} />
       </View>
-    </Pressable>
+    </InteractiveCard>
   );
 }
 
@@ -250,19 +283,7 @@ const makeStyles = (c: AppColors) =>
     },
     listContent: {
       paddingHorizontal: 20,
-      gap: 12,
-    },
-    card: {
-      backgroundColor: c.surface,
-      borderRadius: Radius.lg,
-      borderWidth: 1,
-      borderColor: c.border,
-      padding: 16,
-      ...elevation(c, 'sm'),
-    },
-    cardPressed: {
-      opacity: 0.9,
-      transform: [{ scale: 0.995 }],
+      gap: 14,
     },
     cardTop: {
       flexDirection: 'row',
@@ -281,19 +302,20 @@ const makeStyles = (c: AppColors) =>
     },
     name: {
       fontSize: 16,
-      fontWeight: '700',
-      color: c.text,
+      fontWeight: '800',
+      color: c.cardDarkText,
       letterSpacing: -0.2,
     },
     typeLabel: {
       fontSize: 12,
       fontWeight: '700',
+      color: c.cardDarkSubtext,
       marginTop: 2,
       textTransform: 'capitalize',
     },
     desc: {
       fontSize: 13,
-      color: c.textSecondary,
+      color: c.cardDarkSubtext,
       lineHeight: 19,
       marginTop: 10,
     },
@@ -314,16 +336,14 @@ const makeStyles = (c: AppColors) =>
     capacityText: {
       fontSize: 12,
       fontWeight: '600',
-      color: c.textSecondary,
+      color: c.cardDarkSubtext,
     },
-    bookLink: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
+    drawerContent: {
+      gap: 10,
     },
-    bookText: {
+    drawerDesc: {
       fontSize: 13,
-      fontWeight: '800',
-      color: c.brand,
+      lineHeight: 19,
+      color: c.cardDarkSubtext,
     },
   });

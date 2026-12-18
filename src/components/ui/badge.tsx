@@ -1,17 +1,40 @@
+/**
+ * @fileoverview Semantic status pill badge with optional live-pulsing indicator dot.
+ */
+
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { GsapPulseDot } from '@/components/ui/animated';
 import { useAppColors, useStyles } from '@/hooks/use-app-colors';
 import { Radius, type AppColors } from '@/constants/theme';
 
+/**
+ * Visual color variants supported by {@link Badge}.
+ */
 export type BadgeVariant = 'default' | 'success' | 'warning' | 'danger' | 'info' | 'campus' | 'purple';
 
+/**
+ * Props for {@link Badge}.
+ */
 export interface BadgeProps {
+  /** Text or inline elements displayed inside the pill. */
   children: React.ReactNode;
+  /** Semantic color variant. Defaults to `'default'`. */
   variant?: BadgeVariant;
   /** Show a small colored dot before the label. */
   dot?: boolean;
+  /** Animate the indicator dot with a gentle breathing pulse (defaults to `true` for `'warning'` and `'success'`). */
+  pulse?: boolean;
+  /** Additional container styles. */
   style?: StyleProp<ViewStyle>;
 }
 
+/**
+ * Resolves background, foreground text, and indicator dot colors for a given badge variant.
+ *
+ * @param variant - Semantic badge style variant.
+ * @param c - Active theme color palette.
+ * @returns Resolved `{ bg, text, dot }` color tuple.
+ */
 function variantColors(variant: BadgeVariant, c: AppColors): { bg: string; text: string; dot: string } {
   switch (variant) {
     case 'success':
@@ -31,14 +54,23 @@ function variantColors(variant: BadgeVariant, c: AppColors): { bg: string; text:
   }
 }
 
-export function Badge({ children, variant = 'default', dot = false, style }: BadgeProps) {
+/**
+ * Compact status pill used for booking statuses, resource availability, and role tags.
+ *
+ * @param props - Variant, optional dot indicator, and children.
+ * @returns A styled pill badge.
+ */
+export function Badge({ children, variant = 'default', dot = false, pulse, style }: BadgeProps) {
   const c = useAppColors();
   const styles = useStyles(makeStyles);
   const colors = variantColors(variant, c);
 
+  // Active/pending statuses breathe subtly by default so live states stand out at a glance.
+  const shouldPulse = pulse ?? (variant === 'warning' || variant === 'success');
+
   return (
     <View style={[styles.badge, { backgroundColor: colors.bg }, style]}>
-      {dot && <View style={[styles.dot, { backgroundColor: colors.dot }]} />}
+      {dot && <GsapPulseDot color={colors.dot} size={6} pulse={shouldPulse} />}
       <Text style={[styles.text, { color: colors.text }]}>{children}</Text>
     </View>
   );
@@ -49,22 +81,17 @@ const makeStyles = (_c: AppColors) =>
     badge: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 5,
+      gap: 6,
       paddingHorizontal: 10,
       paddingVertical: 4,
       borderRadius: Radius.pill,
       minHeight: 24,
       alignSelf: 'flex-start',
     },
-    dot: {
-      width: 6,
-      height: 6,
-      borderRadius: 3,
-    },
     text: {
       fontSize: 10,
       fontWeight: '800',
       textTransform: 'uppercase',
-      letterSpacing: 0.4,
+      letterSpacing: 0.45,
     },
   });

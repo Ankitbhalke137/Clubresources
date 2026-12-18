@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Chronological audit timeline screen displaying campus booking activity.
+ */
+
 import { useMemo } from 'react';
 import {
   RefreshControl,
@@ -10,16 +14,24 @@ import { useQuery } from '@tanstack/react-query';
 import { isToday, isYesterday, parseISO } from 'date-fns';
 import { Activity, Clock, Inbox } from 'lucide-react-native';
 import { useAuth } from '@/contexts/AuthContext';
-import { api } from '@/lib/api';
-import { Skeleton } from '@/components/ui/skeleton';
-import { QueryError } from '@/components/ui/query-error';
+import { GsapReveal } from '@/components/ui/animated';
+import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/ui/empty-state';
+import { QueryError } from '@/components/ui/query-error';
 import { ScreenHeader } from '@/components/ui/screen-header';
+import { Skeleton } from '@/components/ui/skeleton';
+import { api } from '@/lib/api';
 import { activityMeta, formatRelative } from '@/lib/meta';
 import { useAppColors, useStyles } from '@/hooks/use-app-colors';
-import { MaxContentWidth, Radius, type AppColors } from '@/constants/theme';
+import { MaxContentWidth, Radius, elevation, type AppColors } from '@/constants/theme';
 import type { ActivityLog } from '@/types';
 
+/**
+ * Activity feed tab screen grouping recent booking requests, approvals, rejections,
+ * and cancellations under human-friendly day buckets (`Today`, `Yesterday`, or date).
+ *
+ * @returns The rendered activity timeline screen.
+ */
 export default function ActivityScreen() {
   const { activeTenant } = useAuth();
   const tenantId = activeTenant?.id;
@@ -43,11 +55,16 @@ export default function ActivityScreen() {
     enabled: !!tenantId,
   });
 
+  // Group chronologically ordered log entries by calendar day bucket.
   const groups = useMemo(() => {
     const buckets: { title: string; items: ActivityLog[] }[] = [];
     for (const item of activity) {
       const date = parseISO(item.created_at);
-      const title = isToday(date) ? 'Today' : isYesterday(date) ? 'Yesterday' : date.toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+      const title = isToday(date)
+        ? 'Today'
+        : isYesterday(date)
+          ? 'Yesterday'
+          : date.toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
       const bucket = buckets.find((b) => b.title === title);
       if (bucket) bucket.items.push(item);
       else buckets.push({ title, items: [item] });
@@ -74,7 +91,7 @@ export default function ActivityScreen() {
         title="Activity"
         subtitle={activeTenant?.name}
         icon={Activity}
-        right={<Text style={styles.countLabel}>{activity.length} events</Text>}
+        right={<Badge variant="campus">{activity.length} events</Badge>}
       />
 
       <ScrollView
@@ -105,14 +122,17 @@ export default function ActivityScreen() {
               description="New bookings, approvals and cancellations will show up here."
             />
           ) : (
-            groups.map((group) => (
+            groups.map((group, groupIdx) => (
               <View key={group.title} style={styles.group}>
-                <Text style={styles.groupTitle}>{group.title}</Text>
+                <GsapReveal index={groupIdx} y={10}>
+                  <Text style={styles.groupTitle}>{group.title}</Text>
+                </GsapReveal>
                 <View style={styles.timeline}>
                   {group.items.map((item, index) => (
                     <TimelineItem
                       key={item.id}
                       item={item}
+                      index={index}
                       isLast={index === group.items.length - 1}
                     />
                   ))}
@@ -126,32 +146,45 @@ export default function ActivityScreen() {
   );
 }
 
-function TimelineItem({ item, isLast }: { item: ActivityLog; isLast: boolean }) {
+/**
+ * Single timeline node with semantic status icon, vertical rail connector, and GSAP slide-in.
+ */
+function TimelineItem({
+  item,
+  index,
+  isLast,
+}: {
+  item: ActivityLog;
+  index: number;
+  isLast: boolean;
+}) {
   const c = useAppColors();
   const styles = useStyles(makeStyles);
   const meta = activityMeta(item.action, c);
   const Icon = meta.icon;
 
   return (
-    <View style={styles.item}>
-      <View style={styles.rail}>
-        <View style={[styles.dot, { backgroundColor: meta.soft }]}>
-          <Icon size={15} color={meta.color} strokeWidth={2.2} />
+    <GsapReveal index={index} x={-12} y={8} scale={0.98}>
+      <View style={styles.item}>
+        <View style={styles.rail}>
+          <View style={[styles.dot, { backgroundColor: meta.soft }]}>
+            <Icon size={15} color={meta.color} strokeWidth={2.2} />
+          </View>
+          {!isLast && <View style={styles.connector} />}
         </View>
-        {!isLast && <View style={styles.connector} />}
-      </View>
-      <View style={styles.itemCard}>
-        <Text style={styles.itemTitle}>{meta.label}</Text>
-        <View style={styles.itemMetaRow}>
-          <Text style={styles.itemMeta} numberOfLines={1}>
-            {item.user_name ?? 'Someone'}
-          </Text>
-          <View style={styles.metaDivider} />
-          <Clock size={11} color={c.textMuted} strokeWidth={2.4} />
-          <Text style={styles.itemMeta}>{formatRelative(item.created_at)}</Text>
+        <View style={styles.itemCard}>
+          <Text style={styles.itemTitle}>{meta.label}</Text>
+          <View style={styles.itemMetaRow}>
+            <Text style={styles.itemMeta} numberOfLines={1}>
+              {item.user_name ?? 'Someone'}
+            </Text>
+            <View style={styles.metaDivider} />
+            <Clock size={11} color={c.textMuted} strokeWidth={2.4} />
+            <Text style={styles.itemMeta}>{formatRelative(item.created_at)}</Text>
+          </View>
         </View>
       </View>
-    </View>
+    </GsapReveal>
   );
 }
 
@@ -169,11 +202,6 @@ const makeStyles = (c: AppColors) =>
       maxWidth: MaxContentWidth,
       alignSelf: 'center',
       paddingHorizontal: 20,
-    },
-    countLabel: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: c.textMuted,
     },
     skeletonList: {
       gap: 10,
@@ -224,6 +252,7 @@ const makeStyles = (c: AppColors) =>
       borderWidth: 1,
       borderColor: c.border,
       borderRadius: Radius.md,
+      ...elevation(c, 'sm'),
     },
     itemTitle: {
       fontSize: 14,

@@ -1,15 +1,17 @@
 # Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
 
-# dependencies
+# Dependencies
 node_modules/
+server/node_modules/
 
 # Expo
 .expo/
 dist/
 web-build/
+server/dist/
 expo-env.d.ts
 
-# Native
+# Native & local EAS build artifacts
 .kotlin/
 *.orig.*
 *.jks
@@ -17,36 +19,52 @@ expo-env.d.ts
 *.p12
 *.key
 *.mobileprovision
+*.apk
+*.aab
+*.ipa
+*.tar.gz
 
 # Metro
 .metro-health-check*
 
-# debug
+# Debug & logs
 npm-debug.*
 yarn-debug.*
 yarn-error.*
+pnpm-debug.*
+bun-debug.*
+*.log
+
+# Tooling & test caches
+.eslintcache
+coverage/
+codedb.snapshot
 
 # Vercel
 .vercel/
 .vercel
 
-# macOS
+# macOS & certs
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# Local env files (keep example templates tracked)
 .env
+.env.*
+!.env.example
 server/.env
+server/.env.*
+!server/.env.example
 
-# typescript
+# TypeScript
 *.tsbuildinfo
 
 example
 
-# generated native folders
+# Generated native folders (Continuous Native Generation)
 /ios
 /android
 
-# Firebase config (contains project API key — never commit)
+# Firebase config (contains project API keys — never commit)
 google-services.json
+GoogleService-Info.plist

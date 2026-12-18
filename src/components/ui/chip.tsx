@@ -1,33 +1,53 @@
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import type { LucideIcon } from 'lucide-react-native';
-import { useAppColors, useStyles } from '@/hooks/use-app-colors';
-import { Radius, type AppColors } from '@/constants/theme';
+/**
+ * @fileoverview Interactive filter pill component with GSAP/spring press feedback.
+ */
 
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import type { LucideIcon } from 'lucide-react-native';
+import { GsapPressable } from '@/components/ui/animated';
+import { useAppColors, useStyles } from '@/hooks/use-app-colors';
+import { Radius, elevation, type AppColors } from '@/constants/theme';
+
+/**
+ * Props for {@link Chip}.
+ */
 export interface ChipProps {
+  /** Visible pill text. */
   label: string;
+  /** Highlights the chip as the selected option when `true`. Defaults to `false`. */
   active?: boolean;
+  /** Press callback fired when the user taps the chip. */
   onPress?: () => void;
+  /** Optional leading icon. */
   icon?: LucideIcon;
-  /** Optional trailing count, e.g. "Pending 3". */
+  /** Optional trailing count pill, e.g. `Pending 3`. */
   count?: number;
+  /** Additional container styles. */
   style?: StyleProp<ViewStyle>;
 }
 
-/** Compact pill used for filters and switchers. */
+/**
+ * Compact interactive pill used for resource/booking status filters and duration presets.
+ *
+ * @param props - Label, active state, optional count, and press handler.
+ * @returns An animated pressable filter chip.
+ */
 export function Chip({ label, active = false, onPress, icon: Icon, count, style }: ChipProps) {
   const c = useAppColors();
   const styles = useStyles(makeStyles);
   const tint = active ? c.onBrand : c.textSecondary;
 
   return (
-    <Pressable
+    <GsapPressable
       onPress={onPress}
+      pressedScale={0.95}
+      pressedOpacity={0.88}
+      hoverScale={1.03}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
-      style={({ pressed }) => [
+      style={[
         styles.chip,
         active ? styles.chipActive : styles.chipIdle,
-        pressed && styles.pressed,
         style,
       ]}
     >
@@ -38,7 +58,7 @@ export function Chip({ label, active = false, onPress, icon: Icon, count, style 
           <Text style={[styles.countText, { color: tint }]}>{count}</Text>
         </View>
       )}
-    </Pressable>
+    </GsapPressable>
   );
 }
 
@@ -60,9 +80,9 @@ const makeStyles = (c: AppColors) =>
     chipActive: {
       backgroundColor: c.brand,
       borderColor: c.brand,
-    },
-    pressed: {
-      opacity: 0.85,
+      ...elevation(c, 'sm'),
+      shadowColor: c.brand,
+      shadowOpacity: 0.28,
     },
     label: {
       fontSize: 13,

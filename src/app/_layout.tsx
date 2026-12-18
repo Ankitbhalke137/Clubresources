@@ -1,3 +1,7 @@
+/**
+ * @fileoverview Root Expo Router layout wiring theme, React Query, auth gating, and push setup.
+ */
+
 import { useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -16,8 +20,12 @@ import { usePushNotifications } from '@/hooks/use-push-notifications';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
+// Hold the native splash screen until persisted auth state finishes hydrating.
 SplashScreen.preventAutoHideAsync();
 
+/**
+ * Shared React Query client configured with a 60-second stale window and a single retry.
+ */
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -27,6 +35,12 @@ export const queryClient = new QueryClient({
   },
 });
 
+/**
+ * Coordinates authentication redirects, splash dismissal, push registration, and
+ * top-level stack navigation once auth hydration completes.
+ *
+ * @returns The guarded root stack navigator, or `null` while auth is hydrating.
+ */
 function AuthGate() {
   const { user, isLoading } = useAuth();
   const segments = useSegments();
@@ -40,6 +54,7 @@ function AuthGate() {
 
     const inAuthGroup = segments[0] === '(auth)';
 
+    // Redirect unauthenticated users to login, and signed-in users away from auth screens.
     if (!user && !inAuthGroup) {
       router.replace('/login');
     } else if (user && inAuthGroup) {
@@ -74,6 +89,11 @@ function AuthGate() {
   );
 }
 
+/**
+ * Top-level Expo Router entry layout wrapping navigation theme, query cache, and auth context.
+ *
+ * @returns The application root provider tree.
+ */
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   const c = useAppColors();
